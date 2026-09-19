@@ -12,7 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: b4792b55c5dc57246b29c4ab9c9a9a1d, type: 3}
   m_Name: Hoshia2SO
   m_EditorClassIdentifier: 
-  uniqueID: a59a7687-da5e-4116-afea-b16cb7fdefde
+  uniqueID: 8ab4b153-58d6-407a-adfb-7314bdfbbf95
   CharacterName: "\uD638\uC2DC\uC544 lv2"
   CharacterDescription: "\uD638\uB7AD\uC774 \uC0B0\uC2E0\uB839"
   AbilityDescription: "X\uC5D0 \uB2E4\uB978 \uD540\uB4E4\uC758 \uB808\uBCA8\uC744

@@ -51,14 +51,13 @@ public class GameManager : MonoBehaviour
     {
         get
         {
-            if(_lastResetTime == null)
+            // DateTime은 struct라 null이 될 수 없다. 기록이 없으면(첫 실행) 지금을 초기화 시각으로 삼는다
+            if(_lastResetTime == default)
             {
-                return DateTime.Now;
+                _lastResetTime = DateTime.Now;
             }
-            else
-            {
-                return _lastResetTime;
-            }
+
+            return _lastResetTime;
         }
 
         set
@@ -155,23 +154,18 @@ public class GameManager : MonoBehaviour
         _currentScore = points;
     }
 
-    public void SetCharacters(int[] characters)
+    // 키 = CharacterSO.uniqueID. 세이브에 없는 캐릭터는 0개, 세이브에만 있는(삭제된) 캐릭터는 무시
+    public void SetCharacters(Dictionary<string, int> characters)
     {
         Dictionary<CharacterSO, int> newDict = new();
 
-        List<CharacterSO> characterList = GachaManager.Instance.GetCharacterList();
-
-        for(int i = 0; i < characterList.Count; i++)
+        foreach (CharacterSO characterSO in GachaManager.Instance.GetCharacterList())
         {
-            if(i >= characters.Length || characters.Length == 0)
-            {
-                newDict.Add(characterList[i], 0);
-            }
-            else
-            {
-                newDict.Add(characterList[i], characters[i]);
-            }
+            int count = 0;
+            if (characters != null)
+                characters.TryGetValue(characterSO.uniqueID, out count);
 
+            newDict[characterSO] = count;
         }
 
         _currentCharacters = newDict;
@@ -306,7 +300,14 @@ public class GameManager : MonoBehaviour
 [System.Serializable]
 public class PlayerData
 {
+    // 세이브 포맷 버전. 1 이하(필드 없음) = 캐릭터 보유 수를 캐릭터 리스트 인덱스 순서의 배열로 저장하던 구버전
+    public const int CURRENT_VERSION = 2;
+
+    public int version;
     public int points;
+    // 캐릭터 보유 수. 키 = CharacterSO.uniqueID
+    public Dictionary<string, int> characters;
+    // 구버전 필드. 마이그레이션 때 읽기만 하고 더 이상 쓰지 않는다
     public int[] currentCharacters;
     public List<POICharacterData> poiData;
     public DateTime ResetTime;
@@ -320,10 +321,17 @@ public class PlayerData
 
     public static void SaveProgress(int currentScore, Dictionary<CharacterSO, int> currentCharacters, DateTime LastResetTime )
     {
+        Dictionary<string, int> characterCounts = new();
+        foreach (KeyValuePair<CharacterSO, int> pair in currentCharacters)
+        {
+            characterCounts[pair.Key.uniqueID] = pair.Value;
+        }
+
         PlayerData data = new PlayerData
         {
+            version = CURRENT_VERSION,
             points = currentScore,
-            currentCharacters = currentCharacters.Values.ToArray(),
+            characters = characterCounts,
             poiData = MapPOIManager.Instance.GetPOIDatas(),
             ResetTime = LastResetTime,
             RemainingPins = MapPOIManager.Instance.RemainingPin,
@@ -352,6 +360,7 @@ public class PlayerData
 
             PlayerData playerData = JsonConvert.DeserializeObject<PlayerData>(json);
 
+            playerData.MigrateIfNeeded();
 
             playerData.ApplyData();
 
@@ -361,8 +370,9 @@ public class PlayerData
         {
             PlayerData playerData = new PlayerData
             {
+                version = CURRENT_VERSION,
                 points = 25000,
-                currentCharacters = new int[GachaManager.Instance.GetCharacterList().Count],
+                characters = new Dictionary<string, int>(),
                 poiData = new List<POICharacterData>(),
                 RemainingPins = 3,
                 MaxPins = 3,
@@ -374,10 +384,32 @@ public class PlayerData
         }
     }
 
+    // 구버전 세이브(인덱스 배열)를 uniqueID 키로 1회 변환. 다음 저장부터 새 포맷으로 기록된다
+    public void MigrateIfNeeded()
+    {
+        if (version >= CURRENT_VERSION)
+            return;
+
+        characters ??= new Dictionary<string, int>();
+
+        if (currentCharacters != null)
+        {
+            // 구버전은 GachaManager의 캐릭터 리스트 순서대로 저장했다
+            List<CharacterSO> characterList = GachaManager.Instance.GetCharacterList();
+            for (int i = 0; i < currentCharacters.Length && i < characterList.Count; i++)
+            {
+                characters[characterList[i].uniqueID] = currentCharacters[i];
+            }
+        }
+
+        currentCharacters = null;
+        version = CURRENT_VERSION;
+    }
+
     public void ApplyData()
     {
         GameManager.Instance.SetPoints(points);
-        GameManager.Instance.SetCharacters(currentCharacters);
+        GameManager.Instance.SetCharacters(characters);
         GameManager.Instance.SetLastResetTime(ResetTime);
         MapPOIManager.Instance.SetLocations(poiData);
 

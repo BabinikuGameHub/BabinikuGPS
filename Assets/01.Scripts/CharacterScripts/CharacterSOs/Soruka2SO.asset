@@ -12,7 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: b4792b55c5dc57246b29c4ab9c9a9a1d, type: 3}
   m_Name: Soruka2SO
   m_EditorClassIdentifier: 
-  uniqueID: 1b7e57af-f7c1-4235-bde9-9b71c62de87f
+  uniqueID: 4eefc9df-857d-49f1-9881-96b2b05597e5
   CharacterName: "\uC18C\uB8E8\uCE74 lv2"
   CharacterDescription: "\uD5DD\uAC00\uB9AC \uC5D8\uD504"
   AbilityDescription: "\uC774 \uD540\uACFC \uB808\uBCA8\uC774 \uAC19\uC740 \uD540

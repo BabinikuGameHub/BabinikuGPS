@@ -15,6 +15,11 @@ public class GachaManager : MonoBehaviour
     {
         Instance = this;
 
+        // 세이브가 uniqueID를 키로 쓰므로 중복되면 보유 수가 합쳐진다 (SO 복제 시 ID도 복사됨)
+        foreach (var group in AllCharacterList.GroupBy(x => x.uniqueID).Where(g => g.Count() > 1))
+        {
+            Debug.LogError($"CharacterSO uniqueID 중복: {group.Key} ({string.Join(", ", group.Select(x => x.name))})");
+        }
     }
 
     private CharacterSO RollSingleGatcha()

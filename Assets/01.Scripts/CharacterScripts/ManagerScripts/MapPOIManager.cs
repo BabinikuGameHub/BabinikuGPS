@@ -397,7 +397,7 @@ namespace Mapbox.Examples
 
         public void ResolvePoints()
         {
-            _baseZoom = _map.Zoom;
+            _baseZoom = MapCameraController.Instance.Zoom;
 
             if (_spawnedObjects.Count < 3)
             {
@@ -432,12 +432,12 @@ namespace Mapbox.Examples
 
             if (!allInView)
             {
-                MapCameraController.Instance.UpdateMap(_map.Zoom * 0.99f);
+                MapCameraController.Instance.SetRenderZoom(MapCameraController.Instance.Zoom * 0.99f, false);
             }
             else
             {
                 _panSequence = false;
-                MapCameraController.Instance.UpdateMap(_map.Zoom * 0.99f);
+                MapCameraController.Instance.SetRenderZoom(MapCameraController.Instance.Zoom * 0.99f, false);
                 StartCoroutine(ScoreUI());
             }
         }
@@ -449,7 +449,7 @@ namespace Mapbox.Examples
 
             yield return new WaitForSeconds(3f);
 
-            MapCameraController.Instance.UpdateMap(_baseZoom);
+            MapCameraController.Instance.SetRenderZoom(_baseZoom);
 
             MapCameraController.Instance.ResetCameraPosition();
         }

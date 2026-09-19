@@ -35,23 +35,32 @@ public class MapCameraController : MonoBehaviour
     [SerializeField]
     GameObject _debugReticle;
 
-    // InitialZoom 기준 카메라 높이. 줌 1단계 = 높이 2배
+    // 기준 줌(_referenceZoom)일 때의 카메라 높이. 줌 1단계 = 높이 2배
     [SerializeField]
     float _baseHeight = 100f;
 
-    private float _zoom;
+    [Header("Zoom")]
+    [SerializeField] float _defaultZoom = 17f;
+    [SerializeField] float _minZoom = 14f;
+    [SerializeField] float _maxZoom = 19f;
 
-    public float Zoom
-    {
-        get
-        {
-            return _zoom;
-        }
-        set
-        {
-            _zoom = value;
-        }
-    }
+    // 렌더 줌과 타일 줌 차이가 이 값을 넘을 때만 타일 줌 변경 (0.5 초과로 둬서 경계에서 매 프레임 재구축 방지)
+    [SerializeField] float _tileZoomThreshold = 0.6f;
+
+    // 같은 타일 줌에서 이만큼 줌아웃하면 시야가 로드된 타일 범위를 넘으므로 범위만 갱신
+    const float EXTENT_REFRESH_STEP = 0.15f;
+
+    // 맵 월드 스케일의 기준 줌. 맵 초기화 시 AbstractMap.InitialZoom으로 덮어씀
+    int _referenceZoom = 17;
+
+    float _renderZoom = 17f;   // 연속값. 카메라 높이를 결정
+    int _tileZoom = 17;        // 정수. 맵 타일 해상도를 결정
+    float _extentZoom = 17f;   // 마지막으로 타일 범위를 계산했을 때의 렌더 줌
+
+    float _defaultFarClip;
+    bool _wasPinching;
+
+    public float Zoom => _renderZoom;
 
     public UnityEvent OnZoomChange;
 
@@ -77,6 +86,9 @@ public class MapCameraController : MonoBehaviour
     private void Awake()
     {
         Instance = this;
+
+        if (_referenceCamera != null)
+            _defaultFarClip = _referenceCamera.farClipPlane;
     }
 
     void Start()
@@ -89,6 +101,10 @@ public class MapCameraController : MonoBehaviour
         _mapManager.OnInitialized += () =>
         {
             _isInitialized = true;
+            _referenceZoom = _mapManager.InitialZoom;
+            _tileZoom = _mapManager.AbsoluteZoom;
+            _extentZoom = _renderZoom;
+            ApplyCameraHeight();
         };
 
         _isFollowingPlayer = true;
@@ -132,26 +148,66 @@ public class MapCameraController : MonoBehaviour
                 HandleMouseAndKeyBoard();
             }
         }
+
+        bool isPinching = Input.touchCount == 2;
+        if (_wasPinching && !isPinching)
+        {
+            OnZoomGestureEnd();
+        }
+        _wasPinching = isPinching;
     }
 
-    // 맵 월드 스케일은 줌과 무관하게 고정이므로 줌은 카메라 높이로 표현한다.
-    // 타일 범위 계산(UpdateTileExtent)이 카메라 시야 기준이라 높이를 먼저 맞춘 뒤 UpdateMap 해야 한다
-    public void UpdateMap(Vector2d latLon, float zoom)
+    // 렌더 줌 변경. 맵 월드 스케일은 줌과 무관하게 고정이므로 카메라 높이만 바꾸고,
+    // 타일은 해상도가 부족해지거나 시야가 로드 범위를 넘었을 때만 갱신한다
+    public void SetRenderZoom(float zoom, bool clampToUserRange = true)
     {
-        ApplyCameraHeight(zoom);
-        _mapManager.UpdateMap(latLon, zoom);
+        _renderZoom = clampToUserRange ? Mathf.Clamp(zoom, _minZoom, _maxZoom) : zoom;
+        ApplyCameraHeight();
+
+        if (Mathf.Abs(_renderZoom - _tileZoom) >= _tileZoomThreshold)
+        {
+            _tileZoom = Mathf.RoundToInt(_renderZoom);
+            RefreshTiles();
+        }
+        else if (_extentZoom - _renderZoom >= EXTENT_REFRESH_STEP)
+        {
+            RefreshTiles();
+        }
+
+        OnZoomChange.Invoke();
     }
 
-    public void UpdateMap(float zoom)
+    // 현재 중심/타일 줌으로 타일 범위를 다시 계산
+    public void RefreshTiles()
     {
-        UpdateMap(_mapManager.CenterLatitudeLongitude, zoom);
+        if (!_isInitialized) return;
+
+        UpdateMap(_mapManager.CenterLatitudeLongitude, _tileZoom);
     }
 
-    void ApplyCameraHeight(float zoom)
+    // 타일 범위 계산(UpdateTileExtent)이 카메라 시야 기준이므로 카메라 높이가 확정된 뒤 호출해야 한다
+    void UpdateMap(Vector2d latLon, int tileZoom)
     {
-        float differenceInZoom = zoom - _mapManager.InitialZoom;
+        _extentZoom = _renderZoom;
+        _mapManager.UpdateMap(latLon, tileZoom);
+    }
+
+    void ApplyCameraHeight()
+    {
+        float height = _baseHeight * Mathf.Pow(2f, _referenceZoom - _renderZoom);
         Vector3 previousPosition = _referenceCamera.transform.position;
-        _referenceCamera.transform.position = new Vector3(previousPosition.x, _baseHeight * Mathf.Pow(2, -differenceInZoom), previousPosition.z);
+        _referenceCamera.transform.position = new Vector3(previousPosition.x, height, previousPosition.z);
+
+        // 결산 연출처럼 크게 줌아웃할 때 맵이 far plane에 잘리지 않도록
+        if (_defaultFarClip > 0f)
+            _referenceCamera.farClipPlane = Mathf.Max(_defaultFarClip, height * 1.5f);
+    }
+
+    void OnZoomGestureEnd()
+    {
+        // 제스처 도중 줌아웃으로 늘어난 시야만큼 타일 범위 보정
+        if (_extentZoom - _renderZoom > 0.01f)
+            RefreshTiles();
     }
 
     void SetFollowingPlayer(bool isFollowing)
@@ -208,10 +264,12 @@ public class MapCameraController : MonoBehaviour
                     float prevTouchDeltaMag = (touchZeroPrevPos - touchOnePrevPos).magnitude;
                     float touchDeltaMag = (touchZero.position - touchOne.position).magnitude;
 
-                    // Find the difference in the distances between each frame.
-                    zoomFactor = 0.01f * (touchDeltaMag - prevTouchDeltaMag);
+                    // 손가락 간격 비율 = 화면 배율. 줌 1단계 = 2배이므로 log2
+                    if (prevTouchDeltaMag > 0f && touchDeltaMag > 0f)
+                        zoomFactor = Mathf.Log(touchDeltaMag / prevTouchDeltaMag, 2f);
                 }
-                ZoomMapUsingTouchOrMouse(zoomFactor);
+                if (!Mathf.Approximately(zoomFactor, 0f))
+                    SetRenderZoom(_renderZoom + zoomFactor);
                 break;
             default:
                 break;
@@ -220,19 +278,10 @@ public class MapCameraController : MonoBehaviour
 
     void ZoomMapUsingTouchOrMouse(float zoomFactor)
     {
-        if (zoomFactor == 0)
+        if (Mathf.Approximately(zoomFactor, 0f))
             return;
 
-        Zoom = Mathf.Max(0.0f, Mathf.Min(_mapManager.Zoom + zoomFactor * _zoomSpeed, 21.0f));
-
-        float differenceInZoom = Zoom - _mapManager.Zoom;
-
-        if (Math.Abs(differenceInZoom) > 0.0f)
-        {
-            UpdateMap(_mapManager.CenterLatitudeLongitude, Zoom);
-        }
-
-        OnZoomChange.Invoke();
+        SetRenderZoom(_renderZoom + zoomFactor * _zoomSpeed);
     }
 
     void PanMapUsingKeyBoard(float xMove, float zMove)
@@ -247,7 +296,7 @@ public class MapCameraController : MonoBehaviour
 
             var latitudeLongitude = new Vector2d(_mapManager.CenterLatitudeLongitude.x + zMove * factor * 2.0f, _mapManager.CenterLatitudeLongitude.y + xMove * factor * 4.0f);
 
-            UpdateMap(latitudeLongitude, _mapManager.Zoom);
+            UpdateMap(latitudeLongitude, _tileZoom);
         }
     }
 
@@ -274,12 +323,18 @@ public class MapCameraController : MonoBehaviour
     {
         SetFollowingPlayer(true);
 
-        Zoom = 17f;
+        _renderZoom = Mathf.Clamp(_defaultZoom, _minZoom, _maxZoom);
+        _tileZoom = Mathf.RoundToInt(_renderZoom);
+        ApplyCameraHeight();
         OnZoomChange.Invoke();
 
         if (_currentLocation.Provider != null)
         {
-            UpdateMap(_currentLocation.LatitudeLongitude, Zoom);
+            UpdateMap(_currentLocation.LatitudeLongitude, _tileZoom);
+        }
+        else
+        {
+            RefreshTiles();
         }
     }
 
@@ -348,7 +403,7 @@ public class MapCameraController : MonoBehaviour
                         var latlongDelta = Conversions.MetersToLatLon(new Vector2d(offset.x * factor, offset.z * factor));
                         var newLatLong = _mapManager.CenterLatitudeLongitude + latlongDelta;
 
-                        UpdateMap(newLatLong, _mapManager.Zoom);
+                        UpdateMap(newLatLong, _tileZoom);
                     }
                 }
                 _origin = _mousePosition;
@@ -405,7 +460,7 @@ public class MapCameraController : MonoBehaviour
                         float factor = _panSpeed * Conversions.GetTileScaleInDegrees((float)_mapManager.CenterLatitudeLongitude.x, _mapManager.AbsoluteZoom) / _mapManager.UnityTileSize;
 
                         var latitudeLongitude = new Vector2d(_mapManager.CenterLatitudeLongitude.x + offset.z * factor, _mapManager.CenterLatitudeLongitude.y + offset.x * factor);
-                        UpdateMap(latitudeLongitude, _mapManager.Zoom);
+                        UpdateMap(latitudeLongitude, _tileZoom);
                     }
                 }
                 _origin = _mousePosition;

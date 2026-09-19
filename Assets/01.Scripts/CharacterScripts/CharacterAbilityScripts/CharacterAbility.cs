@@ -16,10 +16,6 @@ public class CharacterAbility : MonoBehaviour
 
         otherCharacterReference.AddRange(otherCharactersList);
 
-        //foreach (CharacterSO character in otherCharactersList)
-        //{
-        //    otherCharacterReference.Add(character);
-        //}
     }
 
     public virtual double CalculatePValue(double pValue)

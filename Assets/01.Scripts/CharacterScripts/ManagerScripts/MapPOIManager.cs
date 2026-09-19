@@ -1,9 +1,6 @@
-using UnityEngine;
-using Mapbox.Utils;
-using Mapbox.Unity.Map;
-using Mapbox.Unity.Utilities;
+ using UnityEngine;
+using MapSystem;
 using System.Collections.Generic;
-using Mapbox.Unity.Location;
 using System.Linq;
 using System.Collections;
 using System;
@@ -11,8 +8,9 @@ using global::Unity.VisualScripting;
 using TMPro;
 using UnityEngine.Events;
 using static UnityEngine.GUILayout;
+using Newtonsoft.Json; // Assuming Newtonsoft.Json is available, otherwise use Unity.Json
 
-namespace Mapbox.Examples
+namespace MapSystem
 {
     [Serializable]
     public class POICharacterData
@@ -21,7 +19,7 @@ namespace Mapbox.Examples
         public string Name;
         public string locationString;
         public bool isDebug = false;
-        [Serialize] public DateTime TimeStamp;
+        public DateTime TimeStamp;
 
         public CharacterSO GetCharacterSO()
         {
@@ -59,14 +57,14 @@ namespace Mapbox.Examples
         }
 
         [SerializeField]
-        AbstractMap _map;
+        private GameObject _mapProviderObject;
+        private IMapProvider _mapProvider;
 
         [SerializeField]
         Camera _mapCamera;
 
         [SerializeField]
-        [Geocode]
-        List<Vector2d> _locations;
+        List<MapVector2d> _locations;
 
         List<POICharacterData> _locationDatas;
 
@@ -133,7 +131,11 @@ namespace Mapbox.Examples
         private void Awake()
         {
             Instance = this;
-
+            if (_mapProviderObject != null)
+                _mapProvider = _mapProviderObject.GetComponent<IMapProvider>();
+            
+            if (_mapProvider == null)
+                _mapProvider = FindObjectOfType<CesiumMapProvider>(); // Fallback
         }
 
         private void OnEnable()
@@ -154,7 +156,7 @@ namespace Mapbox.Examples
             _locations = new();
             _spawnedObjects = new();
 
-            if (_locationDatas.Count != 0)
+            if (_locationDatas != null && _locationDatas.Count != 0)
                 SetLocations(_locationDatas);
 
         }
@@ -166,6 +168,7 @@ namespace Mapbox.Examples
 
         public List<POICharacterData> GetPOIDatas()
         {
+            if (_locationDatas == null) return new List<POICharacterData>();
             return _locationDatas.Where(x => !x.isDebug).ToList();
         }
 
@@ -177,14 +180,14 @@ namespace Mapbox.Examples
             for (int i = 0; i < _locationDatas.Count; i++)
             {
                 POICharacterData locationData = _locationDatas[i];
-                _locations.Add(Conversions.StringToLatLon(locationData.locationString));
+                _locations.Add(_mapProvider.StringToLatLon(locationData.locationString));
 
                 GameObject instance = Instantiate(_markerPrefab, _poiHolderObject.transform);
                 CharPrefabScript charPrefabScript = instance.GetComponent<CharPrefabScript>();
 
                 charPrefabScript.InitializeFromPOIData(locationData);
 
-                instance.transform.localPosition = _map.GeoToWorldPosition(_locations[i], true);
+                instance.transform.localPosition = _mapProvider.GeoToWorldPosition(_locations[i], true);
                 instance.transform.localScale = new Vector3(_spawnScale, _spawnScale, _spawnScale);
                 _spawnedObjects.Add(instance);
             }
@@ -198,7 +201,7 @@ namespace Mapbox.Examples
             {
                 var spawnedObject = _spawnedObjects[i];
                 var location = _locations[i];
-                spawnedObject.transform.position = _map.GeoToWorldPosition(location, true);
+                spawnedObject.transform.position = _mapProvider.GeoToWorldPosition(location, true);
                 //spawnedObject.transform.localScale = new Vector3(_spawnScale, _spawnScale, _spawnScale);
             }
 
@@ -210,11 +213,11 @@ namespace Mapbox.Examples
 
             //Debug current location
 
-            Vector2d currentLocation = LocationProviderFactory.Instance.DefaultLocationProvider.CurrentLocation.LatitudeLongitude;
-            string currLocString = Conversions.LatLonToString(currentLocation);
+            MapVector2d currentLocation = _mapProvider.CurrentCenterLocation;
+            string currLocString = _mapProvider.LatLonToString(currentLocation);
             _currentCoordinate.text = currLocString;
 
-            _currentCoordinate.text = UnixTimestampUtils.From(LocationProviderFactory.Instance.DefaultLocationProvider.CurrentLocation.TimestampDevice).ToLocalTime().ToString();
+            _currentCoordinate.text += "\n" + DateTime.Now.ToString();
 
         }
 
@@ -244,14 +247,15 @@ namespace Mapbox.Examples
 
             GameManager.Instance.UseCharacter(characterSO);
 
-            Vector2d currentLocation = LocationProviderFactory.Instance.DefaultLocationProvider.CurrentLocation.LatitudeLongitude;
+            //현재 지도상 좌표 가져오기
+            MapVector2d currentLocation = _mapProvider.CurrentCenterLocation;
             GameObject newPOI = Instantiate(_markerPrefab, _poiHolderObject.transform);
             CharPrefabScript charPrefabScript = newPOI.GetComponent<CharPrefabScript>();
 
-            string currLocString = Conversions.LatLonToString(currentLocation);
+            string currLocString = _mapProvider.LatLonToString(currentLocation);
             DateTime createdTime = DateTime.Now;
 
-
+            //POI 오브젝트 생성
             POICharacterData poidata = new POICharacterData
             {
                 SOID = characterSO.uniqueID,
@@ -262,7 +266,8 @@ namespace Mapbox.Examples
 
             charPrefabScript.InitializeFromPOIData(poidata);
 
-            newPOI.transform.position = _map.GeoToWorldPosition(currentLocation, true);
+            //지도상 좌표를 유니티상 로컬 좌표에 맞춰서 POI 핀 찍기
+            newPOI.transform.position = _mapProvider.GeoToWorldPosition(currentLocation, true);
             newPOI.transform.localScale = new Vector3(_spawnScale, _spawnScale, _spawnScale);
 
 
@@ -287,18 +292,18 @@ namespace Mapbox.Examples
 
             //GameManager.Instance.UseCharacter(characterSO);
 
-            Vector2d currentPlayerLocation = LocationProviderFactory.Instance.DefaultLocationProvider.CurrentLocation.LatitudeLongitude;
-            Vector3 playerLocationLocal = _map.GeoToWorldPosition(currentPlayerLocation);
+            MapVector2d currentPlayerLocation = _mapProvider.CurrentCenterLocation;
+            Vector3 playerLocationLocal = _mapProvider.GeoToWorldPosition(currentPlayerLocation);
 
             Vector3 DebugPosition = new Vector3(playerLocationLocal.x -_mapCharacterObject.transform.position.x, 0, playerLocationLocal.z - _mapCharacterObject.transform.position.z);
 
-            Vector2d currentLocation = _map.WorldToGeoPosition(DebugPosition);
+            MapVector2d currentLocation = _mapProvider.WorldToGeoPosition(DebugPosition);
 
 
             GameObject newPOI = Instantiate(_markerPrefab, _poiHolderObject.transform);
             CharPrefabScript charPrefabScript = newPOI.GetComponent<CharPrefabScript>();
 
-            string currLocString = Conversions.LatLonToString(currentLocation);
+            string currLocString = _mapProvider.LatLonToString(currentLocation);
             DateTime createdTime = DateTime.Now;
 
 
@@ -313,7 +318,7 @@ namespace Mapbox.Examples
 
             charPrefabScript.InitializeFromPOIData(poidata);
 
-            newPOI.transform.position = _map.GeoToWorldPosition(currentLocation, true);
+            newPOI.transform.position = _mapProvider.GeoToWorldPosition(currentLocation, true);
             newPOI.transform.localScale = new Vector3(_spawnScale, _spawnScale, _spawnScale);
 
 
@@ -330,11 +335,11 @@ namespace Mapbox.Examples
 
         public void CalculateArea()
         {
-            Vector2d centerPosition = GetCenterPosition(_locations);
+            MapVector2d centerPosition = GetCenterPosition(_locations);
 
-            QuadTreeCameraMovement.Instance.SetCameraPosition(new Vector3(0, 0, 0));
+            MapCameraManager.Instance.SetCameraPosition(new Vector3(0, 0, 0));
 
-            _map.UpdateMap(centerPosition);
+            _mapProvider.UpdateMapCenter(centerPosition);
             _panSequence = true;
 
 
@@ -392,7 +397,7 @@ namespace Mapbox.Examples
 
         public void ResolvePoints()
         {
-            _baseZoom = _map.Zoom;
+            _baseZoom = MapCameraManager.Instance.Zoom;
 
             if (_spawnedObjects.Count < 3)
             {
@@ -427,12 +432,12 @@ namespace Mapbox.Examples
 
             if (!allInView)
             {
-                _map.UpdateMap(_map.Zoom * 0.99f);
+                MapCameraManager.Instance.Zoom = MapCameraManager.Instance.Zoom * 0.99f;
             }
             else
             {
                 _panSequence = false;
-                _map.UpdateMap(_map.Zoom * 0.99f);
+                MapCameraManager.Instance.Zoom = MapCameraManager.Instance.Zoom * 0.99f;
                 StartCoroutine(ScoreUI());
             }
         }
@@ -444,19 +449,19 @@ namespace Mapbox.Examples
 
             yield return new WaitForSeconds(3f);
 
-            _map.UpdateMap(_baseZoom);
+            MapCameraManager.Instance.Zoom = _baseZoom;
 
-            QuadTreeCameraMovement.Instance.ResetCameraPosition();
+            MapCameraManager.Instance.ResetCameraPosition();
         }
 
-        Vector2d GetCenterPosition(List<Vector2d> locations)
+        MapVector2d GetCenterPosition(List<MapVector2d> locations)
         {
             double maxX = locations[0].x;
             double minX = locations[0].x;
             double minY = locations[0].y;
             double maxY = locations[0].y;
 
-            foreach (Vector2d location in locations.Skip(1))
+            foreach (MapVector2d location in locations.Skip(1))
             {
                 if (location.x > maxX) maxX = location.x;
                 if (location.x < minY) minY = location.x;
@@ -467,10 +472,7 @@ namespace Mapbox.Examples
             double midX = (minX + maxX) / 2;
             double midY = (minY + maxY) / 2;
 
-            Vector2d newValue = new Vector2d(midX, midY);
-
-            double x = newValue.x;
-            double y = newValue.y;
+            MapVector2d newValue = new MapVector2d(midX, midY);
 
             return newValue;
         }

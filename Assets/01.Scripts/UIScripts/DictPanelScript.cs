@@ -79,7 +79,7 @@ public class DictPanelScript : PanelScript
         {
             foreach(GameObject character in list)
             {
-                character.Destroy();
+                Destroy(character);
             }
         }
 

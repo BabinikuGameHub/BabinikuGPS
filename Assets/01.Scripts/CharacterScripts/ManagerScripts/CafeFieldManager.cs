@@ -58,7 +58,7 @@ public class CafeFieldManager : MonoBehaviour
     {
         foreach(Transform cafeCharObject in charactersParent)
         {
-            cafeCharObject.gameObject.Destroy();
+            Destroy(cafeCharObject.gameObject);
         }
     }
 }

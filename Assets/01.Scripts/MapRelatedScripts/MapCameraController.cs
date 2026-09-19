@@ -4,6 +4,7 @@ using Mapbox.Unity.Utilities;
 using Mapbox.Utils;
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.Events;
@@ -59,6 +60,7 @@ public class MapCameraController : MonoBehaviour
 
     float _defaultFarClip;
     bool _wasPinching;
+    bool _isFlying;
 
     public float Zoom => _renderZoom;
 
@@ -135,7 +137,7 @@ public class MapCameraController : MonoBehaviour
 
     private void LateUpdate()
     {
-        if (!_isInitialized) { return; }
+        if (!_isInitialized || _isFlying) { return; }
 
         if (!_dragStartedOnUI)
         {
@@ -201,6 +203,92 @@ public class MapCameraController : MonoBehaviour
         // 결산 연출처럼 크게 줌아웃할 때 맵이 far plane에 잘리지 않도록
         if (_defaultFarClip > 0f)
             _referenceCamera.farClipPlane = Mathf.Max(_defaultFarClip, height * 1.5f);
+    }
+
+    // 결산 연출: 여러 지점이 한 화면에 들어오도록 카메라 이동.
+    // 목표 줌을 한 번에 계산하고, 맵은 연출 시작 시 한 번만 갱신한 뒤 카메라만 보간한다
+    public IEnumerator FlyToFit(Vector2d center, IReadOnlyList<Vector2d> points, float padding = 1.3f, float smoothTime = 0.6f)
+    {
+        SetFollowingPlayer(false);
+        StopCameraResetRoutine();
+        _isFlying = true;
+
+        Transform cam = _referenceCamera.transform;
+
+        // 맵 중심이 바뀌면 월드 좌표가 이동하므로 시작 시점을 위경도로 기억해둔다
+        Vector2d startGeo = _mapManager.WorldToGeoPosition(new Vector3(cam.position.x, 0f, cam.position.z));
+        float startZoom = _renderZoom;
+
+        // 월드 스케일은 줌/중심과 무관하게 고정이므로 지금 맵 기준으로 범위를 재도 된다
+        Vector3 centerWorld = _mapManager.GeoToWorldPosition(center, false);
+        float halfWidth = 0f;
+        float halfDepth = 0f;
+        foreach (Vector2d point in points)
+        {
+            Vector3 p = _mapManager.GeoToWorldPosition(point, false);
+            halfWidth = Mathf.Max(halfWidth, Mathf.Abs(p.x - centerWorld.x));
+            halfDepth = Mathf.Max(halfDepth, Mathf.Abs(p.z - centerWorld.z));
+        }
+
+        float tanHalfFov = Mathf.Tan(_referenceCamera.fieldOfView * 0.5f * Mathf.Deg2Rad);
+        float requiredHeight = Mathf.Max(halfDepth, halfWidth / _referenceCamera.aspect) * padding / tanHalfFov;
+        float targetZoom = _referenceZoom - Mathf.Log(Mathf.Max(requiredHeight, 1f) / _baseHeight, 2f);
+        targetZoom = Mathf.Clamp(targetZoom, 2f, _maxZoom);
+
+        // 최종 시점에서 보일 타일을 미리 로드 (같은 프레임 안이라 이 시점은 렌더되지 않음).
+        // 맵 중심은 갱신 후 항상 맵 루트 원점에 놓인다
+        Vector3 targetWorld = _mapManager.Root.TransformPoint(Vector3.zero);
+        _renderZoom = targetZoom;
+        _tileZoom = Mathf.RoundToInt(targetZoom);
+        cam.position = new Vector3(targetWorld.x, cam.position.y, targetWorld.z);
+        ApplyCameraHeight();
+        UpdateMap(center, _tileZoom);
+
+        // 시작 시점으로 되돌린 뒤 보간
+        Vector3 startWorld = _mapManager.GeoToWorldPosition(startGeo, false);
+        _renderZoom = startZoom;
+        cam.position = new Vector3(startWorld.x, cam.position.y, startWorld.z);
+        ApplyCameraHeight();
+
+        Vector3 velocity = Vector3.zero;
+        float zoomVelocity = 0f;
+        float elapsed = 0f;
+        float maxDuration = smoothTime * 5f;
+
+        while (elapsed < maxDuration)
+        {
+            elapsed += Time.deltaTime;
+
+            Vector3 flat = new Vector3(cam.position.x, 0f, cam.position.z);
+            flat = Vector3.SmoothDamp(flat, new Vector3(targetWorld.x, 0f, targetWorld.z), ref velocity, smoothTime);
+            cam.position = new Vector3(flat.x, cam.position.y, flat.z);
+
+            _renderZoom = Mathf.SmoothDamp(_renderZoom, targetZoom, ref zoomVelocity, smoothTime);
+            ApplyCameraHeight();
+            OnZoomChange.Invoke();
+
+            bool arrived = Mathf.Abs(_renderZoom - targetZoom) < 0.005f
+                && (flat - new Vector3(targetWorld.x, 0f, targetWorld.z)).sqrMagnitude < 0.01f;
+            if (arrived) break;
+
+            yield return null;
+        }
+
+        _renderZoom = targetZoom;
+        cam.position = new Vector3(targetWorld.x, cam.position.y, targetWorld.z);
+        ApplyCameraHeight();
+        OnZoomChange.Invoke();
+
+        _isFlying = false;
+    }
+
+    void StopCameraResetRoutine()
+    {
+        if (_cameraResetRoutine != null)
+        {
+            StopCoroutine(_cameraResetRoutine);
+            _cameraResetRoutine = null;
+        }
     }
 
     void OnZoomGestureEnd()
@@ -315,12 +403,14 @@ public class MapCameraController : MonoBehaviour
     public void SetCameraPosition(Vector3 cameraPoint)
     {
         SetFollowingPlayer(false);
+        StopCameraResetRoutine();
 
         _referenceCamera.transform.position = new Vector3(cameraPoint.x, _referenceCamera.transform.position.y, cameraPoint.z);
     }
 
     public void ResetCameraPosition()
     {
+        _isFlying = false;
         SetFollowingPlayer(true);
 
         _renderZoom = Mathf.Clamp(_defaultZoom, _minZoom, _maxZoom);
@@ -363,10 +453,7 @@ public class MapCameraController : MonoBehaviour
         {
             SetFollowingPlayer(false);
 
-            if (_cameraResetRoutine != null)
-            {
-                StopCoroutine(_cameraResetRoutine);
-            }
+            StopCameraResetRoutine();
             _cameraResetRoutine = StartCoroutine(ResetCameraCoroutine(5));
 
             var mousePosScreen = Input.mousePosition;

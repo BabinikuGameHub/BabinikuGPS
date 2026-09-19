@@ -62,9 +62,6 @@ namespace Mapbox.Examples
         AbstractMap _map;
 
         [SerializeField]
-        Camera _mapCamera;
-
-        [SerializeField]
         [Geocode]
         List<Vector2d> _locations;
 
@@ -80,8 +77,7 @@ namespace Mapbox.Examples
 
         List<GameObject> _spawnedObjects;
 
-        bool _panSequence;
-        float _baseZoom;
+        Coroutine _settlementRoutine;
 
         //Score Calculation Variables
         double _areaScore;
@@ -199,12 +195,6 @@ namespace Mapbox.Examples
 
         private void Update()
         {
-            if (_panSequence)
-            {
-                PanCameraToFitPOI();
-
-            }
-
             //Debug current location
             if (IsDebug && _currentCoordinate != null)
             {
@@ -335,13 +325,9 @@ namespace Mapbox.Examples
 
         public void CalculateArea()
         {
-            Vector2d centerPosition = GetCenterPosition(_locations);
-
-            MapCameraController.Instance.SetCameraPosition(new Vector3(0, 0, 0));
-
-            _map.UpdateMap(centerPosition);
-            _panSequence = true;
-
+            if (_settlementRoutine != null)
+                StopCoroutine(_settlementRoutine);
+            _settlementRoutine = StartCoroutine(SettlementCameraSequence());
 
             _areaScore = GeoAreaCalculator.CalculateArea(_locations[0].x, _locations[0].y, _locations[1].x, _locations[1].y, _locations[2].x, _locations[2].y);
 
@@ -397,8 +383,6 @@ namespace Mapbox.Examples
 
         public void ResolvePoints()
         {
-            _baseZoom = MapCameraController.Instance.Zoom;
-
             if (_spawnedObjects.Count < 3)
             {
                 GameManager.Instance.PopupMessage("PIN이 찍힌 곳이 3곳보다 적습니다!");
@@ -426,32 +410,17 @@ namespace Mapbox.Examples
             GameManager.Instance.SaveProgress();
         }
 
-        private void PanCameraToFitPOI()
+        // 결산 연출: 핀 전체가 보이게 한 번에 줌아웃 → 3초 후 플레이어로 복귀
+        IEnumerator SettlementCameraSequence()
         {
-            bool allInView = _spawnedObjects.All(x => IsWithinViewPort(_mapCamera.WorldToViewportPoint(x.transform.position)) == true);
+            yield return MapCameraController.Instance.FlyToFit(GetCenterPosition(_locations), _locations);
 
-            if (!allInView)
-            {
-                MapCameraController.Instance.SetRenderZoom(MapCameraController.Instance.Zoom * 0.99f, false);
-            }
-            else
-            {
-                _panSequence = false;
-                MapCameraController.Instance.SetRenderZoom(MapCameraController.Instance.Zoom * 0.99f, false);
-                StartCoroutine(ScoreUI());
-            }
-        }
-
-
-        IEnumerator ScoreUI()
-        {
             Debug.Log($"{_areaScore} 점 획득!");
 
             yield return new WaitForSeconds(3f);
 
-            MapCameraController.Instance.SetRenderZoom(_baseZoom);
-
             MapCameraController.Instance.ResetCameraPosition();
+            _settlementRoutine = null;
         }
 
         Vector2d GetCenterPosition(List<Vector2d> locations)
@@ -464,7 +433,7 @@ namespace Mapbox.Examples
             foreach (Vector2d location in locations.Skip(1))
             {
                 if (location.x > maxX) maxX = location.x;
-                if (location.x < minY) minY = location.x;
+                if (location.x < minX) minX = location.x;
                 if (location.y > maxY) maxY = location.y;
                 if (location.y < minY) minY = location.y;
             }
@@ -472,22 +441,7 @@ namespace Mapbox.Examples
             double midX = (minX + maxX) / 2;
             double midY = (minY + maxY) / 2;
 
-            Vector2d newValue = new Vector2d(midX, midY);
-
-            double x = newValue.x;
-            double y = newValue.y;
-
-            return newValue;
-        }
-
-        bool IsWithinViewPort(Vector3 viewPos)
-        {
-            if (viewPos.x > 1 || viewPos.x < 0)
-                return false;
-            if (viewPos.y > 1 || viewPos.y < 0)
-                return false;
-
-            return true;
+            return new Vector2d(midX, midY);
         }
 
 

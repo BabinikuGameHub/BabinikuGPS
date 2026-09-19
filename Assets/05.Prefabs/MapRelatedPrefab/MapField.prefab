@@ -190,7 +190,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 147402950722907188}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 2c699b8e1864b4b248acb7a04ede9480, type: 3}
+  m_Script: {fileID: 11500000, guid: b3d2bce4626c4dc4bc03589f9eb27c80, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
   _panSpeed: 1

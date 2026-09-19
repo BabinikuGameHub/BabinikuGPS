@@ -174,7 +174,7 @@ namespace Mapbox.Examples
 
 			Vector2d centerPosition = GetCenterPosition(_locations);
 
-			QuadTreeCameraMovement.Instance.SetCameraPosition(new Vector3(0, 0, 0));
+			MapCameraController.Instance.SetCameraPosition(new Vector3(0, 0, 0));
 
 			_map.UpdateMap(centerPosition);
 
@@ -212,7 +212,7 @@ namespace Mapbox.Examples
 
 			_map.UpdateMap(_baseZoom);
 
-			QuadTreeCameraMovement.Instance.ResetCameraPosition();
+			MapCameraController.Instance.ResetCameraPosition();
         }
 
 		Vector2d GetCenterPosition(List<Vector2d> locations)

@@ -13,7 +13,7 @@ public class CharPrefabScript : MonoBehaviour
 
     private void Start()
     {
-        QuadTreeCameraMovement.Instance.OnZoomChange.AddListener(AdjustCharacterSize);
+        MapCameraController.Instance.OnZoomChange.AddListener(AdjustCharacterSize);
     }
 
 
@@ -36,7 +36,7 @@ public class CharPrefabScript : MonoBehaviour
 
     public void AdjustCharacterSize()
     {
-        float newScaleValue = 1 + (((17 / QuadTreeCameraMovement.Instance.Zoom) - 1) * 10f);
+        float newScaleValue = 1 + (((17 / MapCameraController.Instance.Zoom) - 1) * 10f);
 
         transform.localScale = new Vector3(newScaleValue, 1, newScaleValue);
     }

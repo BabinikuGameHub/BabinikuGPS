@@ -157,6 +157,8 @@ namespace Mapbox.Examples
             if (_locationDatas.Count != 0)
                 SetLocations(_locationDatas);
 
+            MapCameraController.Instance.OnFollowModeChanged.AddListener(isFollowing => PoiDebug = !isFollowing);
+            PoiDebug = !MapCameraController.Instance.IsFollowingPlayer;
         }
 
         public List<string> GetLocationStrings()
@@ -332,7 +334,7 @@ namespace Mapbox.Examples
         {
             Vector2d centerPosition = GetCenterPosition(_locations);
 
-            QuadTreeCameraMovement.Instance.SetCameraPosition(new Vector3(0, 0, 0));
+            MapCameraController.Instance.SetCameraPosition(new Vector3(0, 0, 0));
 
             _map.UpdateMap(centerPosition);
             _panSequence = true;
@@ -427,12 +429,12 @@ namespace Mapbox.Examples
 
             if (!allInView)
             {
-                _map.UpdateMap(_map.Zoom * 0.99f);
+                MapCameraController.Instance.UpdateMap(_map.Zoom * 0.99f);
             }
             else
             {
                 _panSequence = false;
-                _map.UpdateMap(_map.Zoom * 0.99f);
+                MapCameraController.Instance.UpdateMap(_map.Zoom * 0.99f);
                 StartCoroutine(ScoreUI());
             }
         }
@@ -444,9 +446,9 @@ namespace Mapbox.Examples
 
             yield return new WaitForSeconds(3f);
 
-            _map.UpdateMap(_baseZoom);
+            MapCameraController.Instance.UpdateMap(_baseZoom);
 
-            QuadTreeCameraMovement.Instance.ResetCameraPosition();
+            MapCameraController.Instance.ResetCameraPosition();
         }
 
         Vector2d GetCenterPosition(List<Vector2d> locations)

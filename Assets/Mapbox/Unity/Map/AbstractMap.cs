@@ -16,7 +16,6 @@ namespace Mapbox.Unity.Map
 	using Mapbox.Unity.MeshGeneration.Factories;
 	using Mapbox.Unity.MeshGeneration.Data;
 	using System.Globalization;
-    using Mapbox.Examples;
 
     /// <summary>
     /// Abstract map.
@@ -401,15 +400,8 @@ namespace Mapbox.Unity.Map
 			{
 				_mapScaleFactor = Vector3.one * Mathf.Pow(2, differenceInZoom);
 
+                // BabinikuGPS: 월드 스케일을 줌과 무관하게 고정. 줌은 MapCameraController가 카메라 높이로 처리한다
                 //Root.localScale = _mapScaleFactor;
-
-
-
-                Vector3 previousPosition = QuadTreeCameraMovement.Instance._referenceCamera.transform.position;
-
-                float changeFactor = 100 * Mathf.Pow(2, -differenceInZoom);
-
-                QuadTreeCameraMovement.Instance._referenceCamera.transform.position = new Vector3(previousPosition.x, changeFactor, previousPosition.z);
             }
 
 			//Update Tile extent.

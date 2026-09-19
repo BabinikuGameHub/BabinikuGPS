@@ -4,11 +4,11 @@ using UnityEngine;
 
 public class BillboardScript : MonoBehaviour
 {
-    private Camera mainCamera;
-
     void LateUpdate()
     {
-        mainCamera = Camera.main;
-        transform.rotation = mainCamera.transform.rotation;
+        Camera activeCamera = GameManager.ActiveCamera;
+        if (activeCamera == null) return;
+
+        transform.rotation = activeCamera.transform.rotation;
     }
 }

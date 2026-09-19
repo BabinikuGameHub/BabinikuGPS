@@ -50,7 +50,6 @@ public class MapCameraController : MonoBehaviour
         set
         {
             _zoom = value;
-            OnZoomChange.Invoke();
         }
     }
 
@@ -276,6 +275,7 @@ public class MapCameraController : MonoBehaviour
         SetFollowingPlayer(true);
 
         Zoom = 17f;
+        OnZoomChange.Invoke();
 
         if (_currentLocation.Provider != null)
         {

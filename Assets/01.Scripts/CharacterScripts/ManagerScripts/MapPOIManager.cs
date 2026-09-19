@@ -134,6 +134,8 @@ namespace Mapbox.Examples
         {
             Instance = this;
 
+            _locations = new();
+            _spawnedObjects = new();
         }
 
         private void OnEnable()
@@ -151,10 +153,11 @@ namespace Mapbox.Examples
             if (IsDebug)
                 _locationDatas = new();
 
-            _locations = new();
-            _spawnedObjects = new();
+            // 맵이 실제로 움직였을 때만 POI 위치 갱신
+            _map.OnInitialized += RefreshPOIPositions;
+            _map.OnUpdated += RefreshPOIPositions;
 
-            if (_locationDatas.Count != 0)
+            if (_locationDatas != null && _locationDatas.Count != 0 && _spawnedObjects.Count == 0)
                 SetLocations(_locationDatas);
 
             MapCameraController.Instance.OnFollowModeChanged.AddListener(isFollowing => PoiDebug = !isFollowing);
@@ -175,6 +178,7 @@ namespace Mapbox.Examples
         public void SetLocations(List<POICharacterData> locationdatas)
         {
             _locationDatas = locationdatas;
+            _locations = new();
 
             for (int i = 0; i < _locationDatas.Count; i++)
             {
@@ -195,15 +199,6 @@ namespace Mapbox.Examples
 
         private void Update()
         {
-            int count = _spawnedObjects.Count;
-            for (int i = 0; i < count; i++)
-            {
-                var spawnedObject = _spawnedObjects[i];
-                var location = _locations[i];
-                spawnedObject.transform.position = _map.GeoToWorldPosition(location, true);
-                //spawnedObject.transform.localScale = new Vector3(_spawnScale, _spawnScale, _spawnScale);
-            }
-
             if (_panSequence)
             {
                 PanCameraToFitPOI();
@@ -211,13 +206,21 @@ namespace Mapbox.Examples
             }
 
             //Debug current location
+            if (IsDebug && _currentCoordinate != null)
+            {
+                var currentLocation = LocationProviderFactory.Instance.DefaultLocationProvider.CurrentLocation;
+                _currentCoordinate.text = Conversions.LatLonToString(currentLocation.LatitudeLongitude) + "\n"
+                    + UnixTimestampUtils.From(currentLocation.TimestampDevice).ToLocalTime().ToString();
+            }
+        }
 
-            Vector2d currentLocation = LocationProviderFactory.Instance.DefaultLocationProvider.CurrentLocation.LatitudeLongitude;
-            string currLocString = Conversions.LatLonToString(currentLocation);
-            _currentCoordinate.text = currLocString;
-
-            _currentCoordinate.text = UnixTimestampUtils.From(LocationProviderFactory.Instance.DefaultLocationProvider.CurrentLocation.TimestampDevice).ToLocalTime().ToString();
-
+        void RefreshPOIPositions()
+        {
+            int count = _spawnedObjects.Count;
+            for (int i = 0; i < count; i++)
+            {
+                _spawnedObjects[i].transform.position = _map.GeoToWorldPosition(_locations[i], true);
+            }
         }
 
 

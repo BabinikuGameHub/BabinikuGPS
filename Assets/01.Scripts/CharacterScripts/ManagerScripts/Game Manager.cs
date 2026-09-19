@@ -18,6 +18,9 @@ public class GameManager : MonoBehaviour
     public Camera MapCamera;
     public Camera CafeCamera;
 
+    // 현재 렌더 중인 카메라. Camera.main 매 프레임 조회 대신 사용. 카메라 전환 메서드에서만 갱신
+    public static Camera ActiveCamera { get; private set; }
+
     [Header("Prefab")]
     [SerializeField] GameObject _charPrefab;
     [SerializeField] GameObject _popupPrefab;
@@ -69,6 +72,7 @@ public class GameManager : MonoBehaviour
     private void Awake()
     {
         Instance = this;
+        ActiveCamera = Camera.main;
     }
 
     private void Start()
@@ -186,6 +190,7 @@ public class GameManager : MonoBehaviour
         MainCamera.tag = "MainCamera";
         MapCamera.tag = "Untagged";
         CafeCamera.tag = "Untagged";
+        ActiveCamera = MainCamera;
     }
 
     public void SwitchToMapCamera()
@@ -193,6 +198,7 @@ public class GameManager : MonoBehaviour
         MainCamera.tag = "Untagged";
         MapCamera.tag = "MainCamera";
         CafeCamera.tag = "Untagged";
+        ActiveCamera = MapCamera;
     }
 
     public void SwitchToCafeCamera()
@@ -200,6 +206,7 @@ public class GameManager : MonoBehaviour
         MainCamera.tag = "Untagged";
         MapCamera.tag = "Untagged";
         CafeCamera.tag = "MainCamera";
+        ActiveCamera = CafeCamera;
     }
 
 

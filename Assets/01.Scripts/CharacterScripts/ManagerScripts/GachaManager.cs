@@ -28,7 +28,8 @@ public class GachaManager : MonoBehaviour
         List<CharacterSO> lv2List = AllCharacterList.Where(x => x.Level == 2).ToList();
         List<CharacterSO> lv3List = AllCharacterList.Where(x => x.Level == 3).ToList();
 
-        int RandomNum = Random.Range(0, 101);
+        // 0~100. 등급 추첨도 캐릭터 추첨과 같은 RNG 사용
+        int RandomNum = GameManager.Instance.Rand.Next(0, 101);
 
         List<CharacterSO> RolledList;
 

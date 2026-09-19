@@ -263,6 +263,8 @@ namespace Mapbox.Examples
             newPOI.transform.position = _map.GeoToWorldPosition(currentLocation, true);
             newPOI.transform.localScale = new Vector3(_spawnScale, _spawnScale, _spawnScale);
 
+            if (newPOI.TryGetComponent(out MarkerVisuals markerVisuals))
+                markerVisuals.PlaySpawnEffect();
 
             _locationDatas.Add(poidata);
 
@@ -314,6 +316,8 @@ namespace Mapbox.Examples
             newPOI.transform.position = _map.GeoToWorldPosition(currentLocation, true);
             newPOI.transform.localScale = new Vector3(_spawnScale, _spawnScale, _spawnScale);
 
+            if (newPOI.TryGetComponent(out MarkerVisuals markerVisuals))
+                markerVisuals.PlaySpawnEffect();
 
             _locationDatas.Add(poidata);
 

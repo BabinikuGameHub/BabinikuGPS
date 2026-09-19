@@ -296,8 +296,9 @@ public class MapCameraController : MonoBehaviour
             ApplyCameraHeight();
             OnZoomChange.Invoke();
 
-            bool arrived = Mathf.Abs(_renderZoom - targetZoom) < 0.005f
-                && (flat - new Vector3(targetWorld.x, 0f, targetWorld.z)).sqrMagnitude < 0.01f;
+            // SmoothDamp의 꼬리는 눈에 띄지 않으므로 충분히 가까우면 종료
+            bool arrived = Mathf.Abs(_renderZoom - targetZoom) < 0.02f
+                && (flat - new Vector3(targetWorld.x, 0f, targetWorld.z)).sqrMagnitude < 0.25f;
             if (arrived) break;
 
             yield return null;

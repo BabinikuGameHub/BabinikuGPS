@@ -107,6 +107,7 @@ GameObject:
   m_Component:
   - component: {fileID: 1100875696276512862}
   - component: {fileID: 3322014318694052361}
+  - component: {fileID: 5719384021736459123}
   m_Layer: 0
   m_Name: CharPrefab
   m_TagString: Untagged
@@ -140,6 +141,19 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 12120064c5d228d43a4f8a69a62137f4, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  _spriteRenderer: {fileID: 2454806519628126675}
+--- !u!114 &5719384021736459123
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 9174831814700796352}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6ffd91ec22604e2286fe7d54db7f7425, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
   _spriteRenderer: {fileID: 2454806519628126675}

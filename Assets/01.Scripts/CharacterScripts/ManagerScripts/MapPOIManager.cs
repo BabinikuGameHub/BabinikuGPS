@@ -239,7 +239,10 @@ namespace Mapbox.Examples
 
             GameManager.Instance.UseCharacter(characterSO);
 
-            Vector2d currentLocation = LocationProviderFactory.Instance.DefaultLocationProvider.CurrentLocation.LatitudeLongitude;
+            // 캐릭터가 서 있는 (필터링된) 위치에 핀을 꽂는다. 원본 GPS는 지터가 커서 캐릭터와 어긋남
+            Vector2d currentLocation = PlayerLocationFollower.Instance != null && PlayerLocationFollower.Instance.HasFix
+                ? PlayerLocationFollower.Instance.FilteredLocation
+                : LocationProviderFactory.Instance.DefaultLocationProvider.CurrentLocation.LatitudeLongitude;
             GameObject newPOI = Instantiate(_markerPrefab, _poiHolderObject.transform);
             CharPrefabScript charPrefabScript = newPOI.GetComponent<CharPrefabScript>();
 

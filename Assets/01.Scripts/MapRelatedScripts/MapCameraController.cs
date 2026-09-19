@@ -45,22 +45,28 @@ public class MapCameraController : MonoBehaviour
     [SerializeField] float _minZoom = 14f;
     [SerializeField] float _maxZoom = 19f;
 
-    // 렌더 줌과 타일 줌 차이가 이 값을 넘을 때만 타일 줌 변경 (0.5 초과로 둬서 경계에서 매 프레임 재구축 방지)
+    // 렌더 줌과 타일 줌 차이가 이 값을 넘을 때만 타일 줌 변경 (0.5 초과로 둬서 경계에서 매 프레임 재구축 방지).
+    // 같은 타일 줌 안에서의 시야 변화는 QuadTreeTileProvider가 카메라 이동을 감지해 알아서 타일 범위를 갱신한다
     [SerializeField] float _tileZoomThreshold = 0.6f;
 
-    // 같은 타일 줌에서 이만큼 줌아웃하면 시야가 로드된 타일 범위를 넘으므로 범위만 갱신
-    const float EXTENT_REFRESH_STEP = 0.15f;
+    [Header("Follow")]
+    // 플레이어 캐릭터(PlayerLocationFollower의 스무딩)보다 크게 둬서 카메라가 살짝 뒤따라오게
+    [SerializeField] float _followSmoothTime = 0.6f;
 
     // 맵 월드 스케일의 기준 줌. 맵 초기화 시 AbstractMap.InitialZoom으로 덮어씀
     int _referenceZoom = 17;
 
     float _renderZoom = 17f;   // 연속값. 카메라 높이를 결정
     int _tileZoom = 17;        // 정수. 맵 타일 해상도를 결정
-    float _extentZoom = 17f;   // 마지막으로 타일 범위를 계산했을 때의 렌더 줌
 
     float _defaultFarClip;
-    bool _wasPinching;
     bool _isFlying;
+
+    PlayerLocationFollower _playerFollower;
+    // 추종 중 카메라 위치(메르카토르 미터). 맵 재중심에 영향받지 않도록 위경도 공간에서 보간
+    Vector2d _cameraMeters;
+    Vector2 _cameraFollowVelocity;
+    bool _hasCameraMeters;
 
     public float Zoom => _renderZoom;
 
@@ -105,11 +111,11 @@ public class MapCameraController : MonoBehaviour
             _isInitialized = true;
             _referenceZoom = _mapManager.InitialZoom;
             _tileZoom = _mapManager.AbsoluteZoom;
-            _extentZoom = _renderZoom;
             ApplyCameraHeight();
         };
 
         _isFollowingPlayer = true;
+        _playerFollower = _playerCharacter.GetComponent<PlayerLocationFollower>();
         _locationProvider = LocationProviderFactory.Instance.DefaultLocationProvider;
         _locationProvider.OnLocationUpdated += UpdateCurrentLocation;
     }
@@ -132,7 +138,48 @@ public class MapCameraController : MonoBehaviour
         }
 
         if (_isFollowingPlayer)
-            _referenceCamera.transform.position = new Vector3(_playerCharacter.transform.position.x, _referenceCamera.transform.position.y, _playerCharacter.transform.position.z);
+            FollowPlayer();
+    }
+
+    void FollowPlayer()
+    {
+        if (!_isInitialized || _playerFollower == null || !_playerFollower.HasFix)
+        {
+            SetCameraGroundPosition(_playerCharacter.transform.position);
+            return;
+        }
+
+        Vector2d target = _playerFollower.DisplayMeters;
+        if (!_hasCameraMeters)
+        {
+            _cameraMeters = target;
+            _cameraFollowVelocity = Vector2.zero;
+            _hasCameraMeters = true;
+        }
+
+        // 절대 좌표는 float 정밀도가 부족하므로 목표와의 오프셋만 float로 보간
+        Vector2 offset = new Vector2((float)(_cameraMeters.x - target.x), (float)(_cameraMeters.y - target.y));
+        offset = Vector2.SmoothDamp(offset, Vector2.zero, ref _cameraFollowVelocity, _followSmoothTime);
+        if (offset.sqrMagnitude < 1e-6f)
+        {
+            offset = Vector2.zero;
+            _cameraFollowVelocity = Vector2.zero;
+        }
+        _cameraMeters = new Vector2d(target.x + offset.x, target.y + offset.y);
+
+        SetCameraGroundPosition(_mapManager.GeoToWorldPosition(Conversions.MetersToLatLon(_cameraMeters), false));
+    }
+
+    // 값이 실제로 바뀔 때만 대입. transform에 쓰기만 해도 hasChanged가 켜져서
+    // QuadTreeTileProvider가 그 프레임에 타일 범위를 전부 다시 계산한다
+    void SetCameraGroundPosition(Vector3 ground)
+    {
+        Vector3 current = _referenceCamera.transform.position;
+        float dx = ground.x - current.x;
+        float dz = ground.z - current.z;
+        if (dx * dx + dz * dz < 1e-8f) return;
+
+        _referenceCamera.transform.position = new Vector3(ground.x, current.y, ground.z);
     }
 
     private void LateUpdate()
@@ -150,17 +197,10 @@ public class MapCameraController : MonoBehaviour
                 HandleMouseAndKeyBoard();
             }
         }
-
-        bool isPinching = Input.touchCount == 2;
-        if (_wasPinching && !isPinching)
-        {
-            OnZoomGestureEnd();
-        }
-        _wasPinching = isPinching;
     }
 
     // 렌더 줌 변경. 맵 월드 스케일은 줌과 무관하게 고정이므로 카메라 높이만 바꾸고,
-    // 타일은 해상도가 부족해지거나 시야가 로드 범위를 넘었을 때만 갱신한다
+    // 타일 해상도(타일 줌)가 맞지 않게 됐을 때만 맵을 갱신한다
     public void SetRenderZoom(float zoom, bool clampToUserRange = true)
     {
         _renderZoom = clampToUserRange ? Mathf.Clamp(zoom, _minZoom, _maxZoom) : zoom;
@@ -169,10 +209,6 @@ public class MapCameraController : MonoBehaviour
         if (Mathf.Abs(_renderZoom - _tileZoom) >= _tileZoomThreshold)
         {
             _tileZoom = Mathf.RoundToInt(_renderZoom);
-            RefreshTiles();
-        }
-        else if (_extentZoom - _renderZoom >= EXTENT_REFRESH_STEP)
-        {
             RefreshTiles();
         }
 
@@ -190,7 +226,6 @@ public class MapCameraController : MonoBehaviour
     // 타일 범위 계산(UpdateTileExtent)이 카메라 시야 기준이므로 카메라 높이가 확정된 뒤 호출해야 한다
     void UpdateMap(Vector2d latLon, int tileZoom)
     {
-        _extentZoom = _renderZoom;
         _mapManager.UpdateMap(latLon, tileZoom);
     }
 
@@ -206,7 +241,8 @@ public class MapCameraController : MonoBehaviour
     }
 
     // 결산 연출: 여러 지점이 한 화면에 들어오도록 카메라 이동.
-    // 목표 줌을 한 번에 계산하고, 맵은 연출 시작 시 한 번만 갱신한 뒤 카메라만 보간한다
+    // 목표 줌을 한 번에 계산하고, 맵은 연출 시작 시 한 번만(재중심 + 최종 타일 줌) 갱신한 뒤 카메라만 보간한다.
+    // 보간 중 새로 보이는 영역의 타일은 QuadTreeTileProvider가 카메라 이동을 감지해 로드한다
     public IEnumerator FlyToFit(Vector2d center, IReadOnlyList<Vector2d> points, float padding = 1.3f, float smoothTime = 0.6f)
     {
         SetFollowingPlayer(false);
@@ -235,20 +271,13 @@ public class MapCameraController : MonoBehaviour
         float targetZoom = _referenceZoom - Mathf.Log(Mathf.Max(requiredHeight, 1f) / _baseHeight, 2f);
         targetZoom = Mathf.Clamp(targetZoom, 2f, _maxZoom);
 
-        // 최종 시점에서 보일 타일을 미리 로드 (같은 프레임 안이라 이 시점은 렌더되지 않음).
-        // 맵 중심은 갱신 후 항상 맵 루트 원점에 놓인다
-        Vector3 targetWorld = _mapManager.Root.TransformPoint(Vector3.zero);
-        _renderZoom = targetZoom;
+        // 맵을 핀 중심으로 재중심하고 타일 줌을 최종 값으로. 재중심으로 바뀐 월드 좌표에 맞춰 시작 위치 복원
         _tileZoom = Mathf.RoundToInt(targetZoom);
-        cam.position = new Vector3(targetWorld.x, cam.position.y, targetWorld.z);
-        ApplyCameraHeight();
         UpdateMap(center, _tileZoom);
 
-        // 시작 시점으로 되돌린 뒤 보간
+        Vector3 targetWorld = _mapManager.GeoToWorldPosition(center, false);
         Vector3 startWorld = _mapManager.GeoToWorldPosition(startGeo, false);
-        _renderZoom = startZoom;
         cam.position = new Vector3(startWorld.x, cam.position.y, startWorld.z);
-        ApplyCameraHeight();
 
         Vector3 velocity = Vector3.zero;
         float zoomVelocity = 0f;
@@ -291,12 +320,6 @@ public class MapCameraController : MonoBehaviour
         }
     }
 
-    void OnZoomGestureEnd()
-    {
-        // 제스처 도중 줌아웃으로 늘어난 시야만큼 타일 범위 보정
-        if (_extentZoom - _renderZoom > 0.01f)
-            RefreshTiles();
-    }
 
     void SetFollowingPlayer(bool isFollowing)
     {
@@ -418,7 +441,14 @@ public class MapCameraController : MonoBehaviour
         ApplyCameraHeight();
         OnZoomChange.Invoke();
 
-        if (_currentLocation.Provider != null)
+        // 맵 재중심 전에 현재 카메라 위치를 기억 → 플레이어 쪽으로 부드럽게 복귀
+        CaptureCameraForGlide();
+
+        if (_playerFollower != null && _playerFollower.HasFix)
+        {
+            UpdateMap(_playerFollower.FilteredLocation, _tileZoom);
+        }
+        else if (_currentLocation.Provider != null)
         {
             UpdateMap(_currentLocation.LatitudeLongitude, _tileZoom);
         }
@@ -426,6 +456,26 @@ public class MapCameraController : MonoBehaviour
         {
             RefreshTiles();
         }
+    }
+
+    void CaptureCameraForGlide()
+    {
+        _hasCameraMeters = false;
+        _cameraFollowVelocity = Vector2.zero;
+
+        if (!_isInitialized || _playerFollower == null || !_playerFollower.HasFix) return;
+
+        Vector3 camPos = _referenceCamera.transform.position;
+        Vector3 playerPos = _playerCharacter.transform.position;
+        float dx = camPos.x - playerPos.x;
+        float dz = camPos.z - playerPos.z;
+
+        // 화면 밖만큼 멀면 지나가는 경로의 타일을 전부 로드하게 되므로 그냥 즉시 이동
+        float visibleHalfExtent = camPos.y * Mathf.Tan(_referenceCamera.fieldOfView * 0.5f * Mathf.Deg2Rad);
+        if (dx * dx + dz * dz > visibleHalfExtent * visibleHalfExtent) return;
+
+        _cameraMeters = Conversions.LatLonToMeters(_mapManager.WorldToGeoPosition(new Vector3(camPos.x, 0f, camPos.z)));
+        _hasCameraMeters = true;
     }
 
     IEnumerator ResetCameraCoroutine(float time)

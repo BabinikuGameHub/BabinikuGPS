@@ -208,6 +208,10 @@ public class MapCameraController : MonoBehaviour
 
         if (Mathf.Abs(_renderZoom - _tileZoom) >= _tileZoomThreshold)
         {
+            // 새 타일이 도착할 때까지 지금 타일을 잔상으로 남겨둔다
+            if (MapTileTransition.Instance != null)
+                MapTileTransition.Instance.CaptureGhosts();
+
             _tileZoom = Mathf.RoundToInt(_renderZoom);
             RefreshTiles();
         }

@@ -81,9 +81,16 @@ namespace Mapbox.Unity.Map.TileProviders
 			UnwrappedTileId swTile = WebMercatorToTileId(swWebMerc, zoom);
 			UnwrappedTileId neTile = WebMercatorToTileId(neWebMerc, zoom);
 
-			for (int x = swTile.X; x <= neTile.X; x++)
+			int midX = (swTile.X + neTile.X) / 2;
+			int midY = (neTile.Y + swTile.Y) / 2;
+			int minX = Math.Max(swTile.X, midX - 3);
+			int maxX = Math.Min(neTile.X, midX + 3);
+			int minY = Math.Max(neTile.Y, midY - 3);
+			int maxY = Math.Min(swTile.Y, midY + 3);
+
+			for (int x = minX; x <= maxX; x++)
 			{
-				for (int y = neTile.Y; y <= swTile.Y; y++)
+				for (int y = minY; y <= maxY; y++)
 				{
 					UnwrappedTileId uwtid = new UnwrappedTileId(zoom, x, y);
 					//hack: currently too many tiles are created at lower zoom levels
@@ -112,25 +119,29 @@ namespace Mapbox.Unity.Map.TileProviders
 		}
 		private Vector2dBounds getcurrentViewPortWebMerc(bool useGroundPlane = true)
 		{
+			Vector3 camPos = _cbtpOptions.camera.transform.position;
+			Vector3 camGround = new Vector3(camPos.x, 0f, camPos.z);
+
 			if (useGroundPlane)
 			{
+				float maxHorizonDist = Mathf.Max(camPos.y * 2.8f, 160f);
 				// rays from camera to groundplane: lower left and upper right
 				_ray00 = _cbtpOptions.camera.ViewportPointToRay(new Vector3(0, 0));
 				_ray01 = _cbtpOptions.camera.ViewportPointToRay(new Vector3(0, 1));
 				_ray10 = _cbtpOptions.camera.ViewportPointToRay(new Vector3(1, 0));
 				_ray11 = _cbtpOptions.camera.ViewportPointToRay(new Vector3(1, 1));
-				_hitPnt[0] = getGroundPlaneHitPoint(_ray00);
-				_hitPnt[1] = getGroundPlaneHitPoint(_ray01);
-				_hitPnt[2] = getGroundPlaneHitPoint(_ray10);
-				_hitPnt[3] = getGroundPlaneHitPoint(_ray11);
+				_hitPnt[0] = GetClampedGroundPoint(_ray00, camGround, maxHorizonDist);
+				_hitPnt[1] = GetClampedGroundPoint(_ray01, camGround, maxHorizonDist);
+				_hitPnt[2] = GetClampedGroundPoint(_ray10, camGround, maxHorizonDist);
+				_hitPnt[3] = GetClampedGroundPoint(_ray11, camGround, maxHorizonDist);
 			}
 
-			// Find min max bounding box.
-			// TODO : Find a better way of doing this.
-			double minLat = double.MaxValue;
-			double minLong = double.MaxValue;
-			double maxLat = double.MinValue;
-			double maxLong = double.MinValue;
+			// Seed from the ground point beneath the camera so steep tilt never omits nearby tiles
+			Vector2d camGeo = _map.WorldToGeoPosition(camGround);
+			double minLat = camGeo.x;
+			double minLong = camGeo.y;
+			double maxLat = camGeo.x;
+			double maxLong = camGeo.y;
 
 			for (int pointIndex = 0; pointIndex < HIT_POINTS_COUNT; ++pointIndex)
 			{
@@ -139,31 +150,24 @@ namespace Mapbox.Unity.Map.TileProviders
 
 			for (int i = 0; i < HIT_POINTS_COUNT; i++)
 			{
-				if (_hitPnt[i] == Vector3.zero)
+				if (minLat > _hitPntGeoPos[i].x)
 				{
-					continue;
+					minLat = _hitPntGeoPos[i].x;
 				}
-				else
+
+				if (minLong > _hitPntGeoPos[i].y)
 				{
-					if (minLat > _hitPntGeoPos[i].x)
-					{
-						minLat = _hitPntGeoPos[i].x;
-					}
+					minLong = _hitPntGeoPos[i].y;
+				}
 
-					if (minLong > _hitPntGeoPos[i].y)
-					{
-						minLong = _hitPntGeoPos[i].y;
-					}
+				if (maxLat < _hitPntGeoPos[i].x)
+				{
+					maxLat = _hitPntGeoPos[i].x;
+				}
 
-					if (maxLat < _hitPntGeoPos[i].x)
-					{
-						maxLat = _hitPntGeoPos[i].x;
-					}
-
-					if (maxLong < _hitPntGeoPos[i].y)
-					{
-						maxLong = _hitPntGeoPos[i].y;
-					}
+				if (maxLong < _hitPntGeoPos[i].y)
+				{
+					maxLong = _hitPntGeoPos[i].y;
 				}
 			}
 
@@ -176,11 +180,20 @@ namespace Mapbox.Unity.Map.TileProviders
 #endif
 			return tileBounds;
 		}
-		private Vector3 getGroundPlaneHitPoint(Ray ray)
+		private Vector3 GetClampedGroundPoint(Ray ray, Vector3 camGround, float maxDist)
 		{
 			float distance;
-			if (!_groundPlane.Raycast(ray, out distance)) { return Vector3.zero; }
-			return ray.GetPoint(distance);
+			if (_groundPlane.Raycast(ray, out distance) && distance > 0f && distance <= maxDist)
+			{
+				return ray.GetPoint(distance);
+			}
+
+			Vector3 flatDir = new Vector3(ray.direction.x, 0f, ray.direction.z);
+			if (flatDir.sqrMagnitude < 1e-6f)
+			{
+				return camGround;
+			}
+			return camGround + flatDir.normalized * maxDist;
 		}
 
 		public override void UpdateTileProvider()

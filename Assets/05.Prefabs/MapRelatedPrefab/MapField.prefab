@@ -13,6 +13,7 @@ GameObject:
   - component: {fileID: 5512708939971581975}
   - component: {fileID: 4126670371296015614}
   - component: {fileID: 7243918460255731084}
+  - component: {fileID: 8492017364518293011}
   m_Layer: 0
   m_Name: Map
   m_TagString: Untagged
@@ -78,9 +79,9 @@ MonoBehaviour:
   _initializeOnStart: 0
   _imagery:
     _layerProperty:
-      sourceType: 6
+      sourceType: 7
       sourceOptions:
-        isActive: 1
+        isActive: 0
         layerSource:
           Name: Streets
           Id: mapbox://styles/arkhtyi/cln1hnbme004001re42tfd3zq
@@ -404,8 +405,8 @@ MonoBehaviour:
   _debugReticle: {fileID: 0}
   _baseHeight: 100
   _defaultZoom: 17
-  _minZoom: 14
-  _maxZoom: 19
+  _minZoom: 14.5
+  _maxZoom: 18.5
   _tileZoomThreshold: 0.6
   _followSmoothTime: 0.6
   OnZoomChange:
@@ -429,6 +430,21 @@ MonoBehaviour:
   _map: {fileID: 3033966399946380902}
   _ghostLifetime: 8
   _ghostDepthOffset: 2
+--- !u!114 &8492017364518293011
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 147402950722907188}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8f4e2c91a7b34d569c01e23456789abc, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  _map: {fileID: 3033966399946380902}
+  _mapCamera: {fileID: 7127710975675634778}
+  _templateUnlitMaterial: {fileID: 2100000, guid: 960aa90f204b0d84fbe0ad3eb977aefb, type: 2}
 --- !u!1 &680274423076265838
 GameObject:
   m_ObjectHideFlags: 0
@@ -501,13 +517,13 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 942658411966903564}
   serializedVersion: 2
-  m_LocalRotation: {x: 0.7071068, y: -0, z: -0, w: 0.7071068}
+  m_LocalRotation: {x: 0.40673664, y: 0, z: 0, w: 0.91354546}
   m_LocalPosition: {x: -1.6, y: 110, z: 4.1}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 5834575720634733478}
-  m_LocalEulerAnglesHint: {x: 90, y: 0, z: 0}
+  m_LocalEulerAnglesHint: {x: 48, y: 0, z: 0}
 --- !u!20 &7127710975675634778
 Camera:
   m_ObjectHideFlags: 0
@@ -541,7 +557,7 @@ Camera:
     height: 1
   near clip plane: 0.3
   far clip plane: 1000
-  field of view: 60
+  field of view: 55
   orthographic: 0
   orthographic size: 5
   m_Depth: -1

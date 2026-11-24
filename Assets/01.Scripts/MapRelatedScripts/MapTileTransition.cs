@@ -41,6 +41,20 @@ public class MapTileTransition : MonoBehaviour
     {
         if (_map == null || _map.MapVisualizer == null) return;
 
+        if (_map.ImageLayer == null || !_map.ImageLayer.IsLayerActive)
+        {
+            // 순수 벡터 모드에서는 지면 타일 쿼드(loadinggrid 검은 텍스처)를 끄고 HorizonGround가 일관된 잔디 바닥을 그린다
+            foreach (KeyValuePair<UnwrappedTileId, UnityTile> pair in _map.MapVisualizer.ActiveTiles)
+            {
+                MeshRenderer mr = pair.Value.MeshRenderer;
+                if (mr != null && mr.enabled)
+                    mr.enabled = false;
+            }
+            if (_ghosts.Count > 0)
+                ClearGhosts();
+            return;
+        }
+
         bool allLoaded = true;
 
         foreach (KeyValuePair<UnwrappedTileId, UnityTile> pair in _map.MapVisualizer.ActiveTiles)
@@ -67,7 +81,7 @@ public class MapTileTransition : MonoBehaviour
     // 타일 줌을 바꾸기 직전에 호출. 지금 보이는 타일을 복제해둔다
     public void CaptureGhosts()
     {
-        if (_map == null || _map.MapVisualizer == null) return;
+        if (_map == null || _map.MapVisualizer == null || _map.ImageLayer == null || !_map.ImageLayer.IsLayerActive) return;
 
         ClearGhosts();
 

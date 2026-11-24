@@ -102,6 +102,8 @@ public class BottomMenuScript : MonoBehaviour
 
         GameManager.Instance.SwitchToCafeCamera();
         _cafeField.SetActive(true);
+        if (CafeFieldManager.Instance != null)
+            CafeFieldManager.Instance.InitializeWithSaveData();
         _cafeUI.SetActive(true);
         _mapField.SetActive(false);
         _mapUI.SetActive(false);

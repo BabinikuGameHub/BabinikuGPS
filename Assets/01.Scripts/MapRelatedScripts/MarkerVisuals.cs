@@ -98,6 +98,8 @@ public class MarkerVisuals : MonoBehaviour
 
         SpriteRenderer shadowRenderer = ellipse.AddComponent<SpriteRenderer>();
         shadowRenderer.sprite = SoftCircle;
+        if (_spriteRenderer.sharedMaterial != null)
+            shadowRenderer.sharedMaterial = _spriteRenderer.sharedMaterial;
         shadowRenderer.color = _shadowColor;
         shadowRenderer.sortingLayerID = _spriteRenderer.sortingLayerID;
         shadowRenderer.sortingOrder = _spriteRenderer.sortingOrder - 1;
@@ -157,6 +159,8 @@ public class MarkerVisuals : MonoBehaviour
 
             SpriteRenderer puffRenderer = puff.AddComponent<SpriteRenderer>();
             puffRenderer.sprite = SoftCircle;
+            if (_spriteRenderer.sharedMaterial != null)
+                puffRenderer.sharedMaterial = _spriteRenderer.sharedMaterial;
             puffRenderer.color = _dustColor;
             puffRenderer.sortingLayerID = _spriteRenderer.sortingLayerID;
             puffRenderer.sortingOrder = _spriteRenderer.sortingOrder + 1;

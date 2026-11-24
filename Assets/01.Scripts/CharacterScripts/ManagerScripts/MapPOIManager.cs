@@ -1,3 +1,4 @@
+using BabinikuGPS.Core;
 using UnityEngine;
 using Mapbox.Utils;
 using Mapbox.Unity.Map;
@@ -22,9 +23,18 @@ namespace Mapbox.Examples
         public string locationString;
         public bool isDebug = false;
         [Serialize] public DateTime TimeStamp;
+        public int BiomeType;
+        public string ClaimedSpotId;
+        public string ClaimedSpotName;
+        public int ClaimedSpotCategory;
 
         public CharacterSO GetCharacterSO()
         {
+            if (!string.IsNullOrEmpty(SOID))
+            {
+                CharacterSO byId = GachaManager.Instance.GetSObyID(SOID);
+                if (byId != null) return byId;
+            }
             return GachaManager.Instance.GetSOByName(Name);
         }
 
@@ -78,6 +88,23 @@ namespace Mapbox.Examples
         List<GameObject> _spawnedObjects;
 
         Coroutine _settlementRoutine;
+        TriangleOverlayController _triangleOverlay;
+        MapHudController _hudController;
+        MapBiomeDetector _biomeDetector;
+        OnAirSpotManager _spotManager;
+        bool _sliverWarningAcknowledged;
+
+        public event Action PinsChanged;
+
+        public int PinCount => _locations != null ? _locations.Count : 0;
+        public IReadOnlyList<Vector2d> PinLocations => _locations;
+        public IReadOnlyList<POICharacterData> PinDatas => _locationDatas;
+        public AbstractMap Map => _map;
+        public MapBiomeDetector BiomeDetector => _biomeDetector;
+        public OnAirSpotManager SpotManager => _spotManager;
+        public bool HasResolvedToday => GameManager.Instance != null && GameManager.Instance.GetResolveNum() <= 0 && !isDebug;
+        public bool CanRecallPins => PinCount > 0 && !HasResolvedToday;
+        public bool IsReadyToResolve => PinCount >= 3 && !HasResolvedToday;
 
         //Score Calculation Variables
         double _areaScore;
@@ -131,6 +158,7 @@ namespace Mapbox.Examples
             Instance = this;
 
             _locations = new();
+            _locationDatas ??= new();
             _spawnedObjects = new();
         }
 
@@ -146,9 +174,6 @@ namespace Mapbox.Examples
 
         void Start()
         {
-            if (IsDebug)
-                _locationDatas = new();
-
             // 맵이 실제로 움직였을 때만 POI 위치 갱신
             _map.OnInitialized += RefreshPOIPositions;
             _map.OnUpdated += RefreshPOIPositions;
@@ -156,8 +181,69 @@ namespace Mapbox.Examples
             if (_locationDatas != null && _locationDatas.Count != 0 && _spawnedObjects.Count == 0)
                 SetLocations(_locationDatas);
 
-            MapCameraController.Instance.OnFollowModeChanged.AddListener(isFollowing => PoiDebug = !isFollowing);
-            PoiDebug = !MapCameraController.Instance.IsFollowingPlayer;
+            PoiDebug = false;
+            EnsureUiAndOverlayControllers();
+            NotifyPinsChanged();
+        }
+
+        private void EnsureUiAndOverlayControllers()
+        {
+            if (_biomeDetector == null)
+            {
+                _biomeDetector = gameObject.GetComponent<MapBiomeDetector>();
+                if (_biomeDetector == null)
+                    _biomeDetector = gameObject.AddComponent<MapBiomeDetector>();
+                _biomeDetector.Initialize(_map);
+            }
+
+            if (_spotManager == null)
+            {
+                _spotManager = gameObject.GetComponent<OnAirSpotManager>();
+                if (_spotManager == null)
+                    _spotManager = gameObject.AddComponent<OnAirSpotManager>();
+                _spotManager.Initialize(_map, this);
+            }
+
+            if (_triangleOverlay == null)
+            {
+                _triangleOverlay = gameObject.GetComponent<TriangleOverlayController>();
+                if (_triangleOverlay == null)
+                    _triangleOverlay = gameObject.AddComponent<TriangleOverlayController>();
+                _triangleOverlay.Initialize(this, _map);
+            }
+
+            if (_hudController == null && GameManager.Instance != null && GameManager.Instance.MapPanel != null)
+            {
+                GameObject mapPanel = GameManager.Instance.MapPanel;
+                _hudController = mapPanel.GetComponent<MapHudController>();
+                if (_hudController == null)
+                    _hudController = mapPanel.AddComponent<MapHudController>();
+                _hudController.Initialize(this);
+            }
+        }
+
+        private void NotifyPinsChanged()
+        {
+            PinsChanged?.Invoke();
+        }
+
+        private void SyncRemainingPinCount()
+        {
+            if (_maxPin <= 0)
+                _maxPin = INITIALMAXPIN;
+
+            int nonDebugCount = _locationDatas != null ? _locationDatas.Count(x => !x.isDebug) : 0;
+            RemainingPin = Mathf.Clamp(_maxPin - nonDebugCount, 0, _maxPin);
+        }
+
+        public int GetDeployedCount(CharacterSO characterSO)
+        {
+            if (characterSO == null || _locationDatas == null) return 0;
+            return _locationDatas.Count(x =>
+                !x.isDebug &&
+                (!string.IsNullOrEmpty(x.SOID)
+                    ? x.SOID == characterSO.uniqueID
+                    : (characterSO.Level == 1 && x.Name == characterSO.CharacterName)));
         }
 
         public List<string> GetLocationStrings()
@@ -173,8 +259,19 @@ namespace Mapbox.Examples
 
         public void SetLocations(List<POICharacterData> locationdatas)
         {
-            _locationDatas = locationdatas;
+            if (_spawnedObjects != null)
+            {
+                foreach (GameObject existing in _spawnedObjects)
+                {
+                    if (existing != null)
+                        Destroy(existing);
+                }
+            }
+
+            _locationDatas = locationdatas ?? new();
             _locations = new();
+            _spawnedObjects = new();
+            _sliverWarningAcknowledged = false;
 
             for (int i = 0; i < _locationDatas.Count; i++)
             {
@@ -186,11 +283,26 @@ namespace Mapbox.Examples
 
                 charPrefabScript.InitializeFromPOIData(locationData);
 
-                instance.transform.localPosition = _map.GeoToWorldPosition(_locations[i], true);
+                instance.transform.localPosition = SafeGeoToWorld(_locations[i]);
                 instance.transform.localScale = new Vector3(_spawnScale, _spawnScale, _spawnScale);
                 _spawnedObjects.Add(instance);
             }
 
+            if (_maxPin >= INITIALMAXPIN)
+                SyncRemainingPinCount();
+
+            NotifyPinsChanged();
+        }
+
+        private Vector3 SafeGeoToWorld(Vector2d latLon)
+        {
+            if (_map == null)
+                return Vector3.zero;
+            Vector3 world = _map.GeoToWorldPosition(latLon, true);
+            if (float.IsNaN(world.x) || float.IsNaN(world.y) || float.IsNaN(world.z)
+                || float.IsInfinity(world.x) || float.IsInfinity(world.y) || float.IsInfinity(world.z))
+                return Vector3.zero;
+            return world;
         }
 
         private void Update()
@@ -209,7 +321,7 @@ namespace Mapbox.Examples
             int count = _spawnedObjects.Count;
             for (int i = 0; i < count; i++)
             {
-                _spawnedObjects[i].transform.position = _map.GeoToWorldPosition(_locations[i], true);
+                _spawnedObjects[i].transform.position = SafeGeoToWorld(_locations[i]);
             }
         }
 
@@ -218,14 +330,114 @@ namespace Mapbox.Examples
         {
             foreach(GameObject poi in _spawnedObjects)
             {
-                Destroy(poi);
+                if (poi != null)
+                    Destroy(poi);
             }
 
             _spawnedObjects = new();
             _locationDatas = new();
             _locations = new();
+            _sliverWarningAcknowledged = false;
 
-            _remainingPin = _maxPin;
+            RemainingPin = _maxPin > 0 ? _maxPin : INITIALMAXPIN;
+            NotifyPinsChanged();
+        }
+
+        public bool RecallLastPin()
+        {
+            if (HasResolvedToday)
+            {
+                GameManager.Instance.PopupMessage("이미 오늘 결산을 완료해 핀을 회수할 수 없습니다!");
+                return false;
+            }
+
+            if (_locationDatas == null || _locationDatas.Count == 0)
+                return false;
+
+            int lastIndex = _locationDatas.Count - 1;
+            if (lastIndex < _spawnedObjects.Count && _spawnedObjects[lastIndex] != null)
+                Destroy(_spawnedObjects[lastIndex]);
+
+            if (lastIndex < _spawnedObjects.Count)
+                _spawnedObjects.RemoveAt(lastIndex);
+            if (lastIndex < _locations.Count)
+                _locations.RemoveAt(lastIndex);
+            _locationDatas.RemoveAt(lastIndex);
+
+            _sliverWarningAcknowledged = false;
+            SyncRemainingPinCount();
+            GameManager.Instance.SaveProgress();
+            NotifyPinsChanged();
+            return true;
+        }
+
+        public bool RecallAllPins()
+        {
+            if (HasResolvedToday)
+            {
+                GameManager.Instance.PopupMessage("이미 오늘 결산을 완료해 핀을 회수할 수 없습니다!");
+                return false;
+            }
+
+            if (_locationDatas == null || _locationDatas.Count == 0)
+                return false;
+
+            foreach (GameObject poi in _spawnedObjects)
+            {
+                if (poi != null)
+                    Destroy(poi);
+            }
+
+            _spawnedObjects = new();
+            _locationDatas = new();
+            _locations = new();
+            _sliverWarningAcknowledged = false;
+
+            SyncRemainingPinCount();
+            GameManager.Instance.SaveProgress();
+            NotifyPinsChanged();
+            return true;
+        }
+
+        public bool TryGetTwoPinDistanceMeters(out double distanceMeters)
+        {
+            if (_locations != null && _locations.Count == 2)
+            {
+                distanceMeters = GeoAreaCalculator.Haversine(
+                    _locations[0].x, _locations[0].y,
+                    _locations[1].x, _locations[1].y);
+                return true;
+            }
+
+            distanceMeters = 0.0;
+            return false;
+        }
+
+        public bool TryGetTriangleMetrics(out TriangleMetrics metrics)
+        {
+            if (_locations != null && _locations.Count >= 3)
+            {
+                metrics = GeoTriangleMath.EvaluateTriangle(
+                    _locations[0].x, _locations[0].y,
+                    _locations[1].x, _locations[1].y,
+                    _locations[2].x, _locations[2].y);
+                return true;
+            }
+
+            metrics = default;
+            return false;
+        }
+
+        public bool TryGetScorePreview(out TriangleMetrics metrics, out PinScoreBreakdown breakdown)
+        {
+            if (!TryGetTriangleMetrics(out metrics))
+            {
+                breakdown = default;
+                return false;
+            }
+
+            breakdown = EvaluateCurrentPins(metrics.AreaSqM);
+            return true;
         }
 
         public void CreatePOI(CharacterSO characterSO)
@@ -236,13 +448,50 @@ namespace Mapbox.Examples
                 return;
             }
 
+            if (GameManager.Instance.GetAvailableCharacterCount(characterSO) <= 0)
+            {
+                GameManager.Instance.PopupMessage("사용 가능한 캐릭터가 없습니다");
+                return;
+            }
 
-            GameManager.Instance.UseCharacter(characterSO);
+            EnsureUiAndOverlayControllers();
 
             // 캐릭터가 서 있는 (필터링된) 위치에 핀을 꽂는다. 원본 GPS는 지터가 커서 캐릭터와 어긋남
             Vector2d currentLocation = PlayerLocationFollower.Instance != null && PlayerLocationFollower.Instance.HasFix
                 ? PlayerLocationFollower.Instance.FilteredLocation
                 : LocationProviderFactory.Instance.DefaultLocationProvider.CurrentLocation.LatitudeLongitude;
+
+            string claimedSpotId = string.Empty;
+            string claimedSpotName = string.Empty;
+            OnAirSpotCategory claimedSpotCat = OnAirSpotCategory.None;
+
+            if (_spotManager != null &&
+                _spotManager.TryFindSnapSpotForNewPin(
+                    currentLocation.x,
+                    currentLocation.y,
+                    out OnAirSpotCandidate snappedSpot,
+                    out _))
+            {
+                Vector2d snappedLoc = new Vector2d(snappedSpot.Latitude, snappedSpot.Longitude);
+                if (!IsTooCloseToExistingPins(snappedLoc))
+                {
+                    currentLocation = snappedLoc;
+                    claimedSpotId = snappedSpot.SpotId;
+                    claimedSpotName = snappedSpot.Name;
+                    claimedSpotCat = snappedSpot.Category;
+                }
+            }
+
+            if (IsTooCloseToExistingPins(currentLocation))
+            {
+                GameManager.Instance.PopupMessage("이전 핀과 너무 가깝습니다! 이동 후 찍어주세요.");
+                return;
+            }
+
+            MapBiomeType pinBiome = _biomeDetector != null
+                ? _biomeDetector.DetectBiomeAt(currentLocation.x, currentLocation.y)
+                : MapBiomeType.Unknown;
+
             GameObject newPOI = Instantiate(_markerPrefab, _poiHolderObject.transform);
             CharPrefabScript charPrefabScript = newPOI.GetComponent<CharPrefabScript>();
 
@@ -256,6 +505,10 @@ namespace Mapbox.Examples
                 Name = characterSO.CharacterName,
                 locationString = currLocString,
                 TimeStamp = createdTime,
+                BiomeType = (int)pinBiome,
+                ClaimedSpotId = claimedSpotId,
+                ClaimedSpotName = claimedSpotName,
+                ClaimedSpotCategory = (int)claimedSpotCat,
             };
 
             charPrefabScript.InitializeFromPOIData(poidata);
@@ -270,10 +523,45 @@ namespace Mapbox.Examples
 
             _spawnedObjects.Add(newPOI);
             _locations.Add(currentLocation);
+            _sliverWarningAcknowledged = false;
 
-            _remainingPin--;
+            SyncRemainingPinCount();
 
             GameManager.Instance.SaveProgress();
+            NotifyPinsChanged();
+
+            AudioManager.Instance?.PlayPinDrop();
+
+            bool biomeMatched = MapBiomeLogic.IsBiomeMatch(characterSO.CharacterName, pinBiome);
+            if (claimedSpotCat != OnAirSpotCategory.None && biomeMatched)
+            {
+                GameManager.Instance.PopupMessage(
+                    $"스팟 [{claimedSpotName}] + {MapBiomeLogic.GetBiomeDisplayName(pinBiome)} 지형 보너스!");
+            }
+            else if (claimedSpotCat != OnAirSpotCategory.None)
+            {
+                GameManager.Instance.PopupMessage(
+                    $"방송 스팟 [{claimedSpotName}] 스냅! (+{OnAirSpotLogic.GetBonusP(claimedSpotCat):N0} P)");
+            }
+            else if (biomeMatched)
+            {
+                GameManager.Instance.PopupMessage(
+                    $"{MapBiomeLogic.GetBiomeDisplayName(pinBiome)} 지형 궁합 발동!");
+            }
+        }
+
+        private bool IsTooCloseToExistingPins(Vector2d candidateLocation)
+        {
+            foreach (Vector2d existingLoc in _locations)
+            {
+                if (GeoAreaCalculator.Haversine(
+                    existingLoc.x, existingLoc.y,
+                    candidateLocation.x, candidateLocation.y) < GeoTriangleMath.MinPinSpacingMeters)
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
 
@@ -323,10 +611,9 @@ namespace Mapbox.Examples
 
             _spawnedObjects.Add(newPOI);
             _locations.Add(currentLocation);
+            _sliverWarningAcknowledged = false;
 
-            //_remainingPin--;
-
-            //GameManager.Instance.SaveProgress();
+            NotifyPinsChanged();
         }
 
 
@@ -351,44 +638,124 @@ namespace Mapbox.Examples
         }
 
 
-        public int CalculateCharacterAbility()
+        public PinScoreBreakdown EvaluateCurrentPins(double baseAreaSqM)
         {
-            _areaPlus = 0;
-            _multiplier = 1;
-
+            List<POICharacterData> validPinDatas = new();
             List<CharacterSO> charSOList = new();
             List<CharacterAbility> charAbilityList = new();
 
             foreach (POICharacterData charData in _locationDatas)
             {
                 CharacterSO dataSO = charData.GetCharacterSO();
-                CharacterAbility dataAbility = charData.GetCharacterSO().CharacterPrefab.GetComponent<CharacterAbility>();
+                if (dataSO == null || dataSO.CharacterPrefab == null) continue;
 
+                CharacterAbility dataAbility = dataSO.CharacterPrefab.GetComponent<CharacterAbility>();
+                if (dataAbility == null) continue;
+
+                validPinDatas.Add(charData);
                 charSOList.Add(dataSO);
                 charAbilityList.Add(dataAbility);
-
             }
 
-            for(int i = 0; i < charAbilityList.Count; i++)
+            List<PinAbilityStep> steps = new(charAbilityList.Count * 2);
+            for (int i = 0; i < charAbilityList.Count; i++)
             {
-                CharacterAbility currentChar = charAbilityList[i];
+                CharacterSO dataSO = charSOList[i];
+                CharacterAbility ability = charAbilityList[i];
+                POICharacterData pinData = validPinDatas[i];
 
                 List<CharacterSO> referenceList = new(charSOList);
                 referenceList.RemoveAt(i);
+                bool isMultiplicativeX = ability is SarukoCharacterAbility;
 
-                currentChar.AddCharacterReferences(referenceList);
+                steps.Add(new PinAbilityStep(
+                    p =>
+                    {
+                        ability.AddCharacterReferences(referenceList);
+                        return ability.CalculatePValue(p);
+                    },
+                    x =>
+                    {
+                        ability.AddCharacterReferences(referenceList);
+                        return ability.CalculateXValue(x);
+                    },
+                    isMultiplicativeX));
 
+                if (!pinData.isDebug)
+                {
+                    MapBiomeType pinBiome = (MapBiomeType)pinData.BiomeType;
+                    if (MapBiomeLogic.TryCreateBiomeBonusStep(
+                        dataSO.CharacterName,
+                        dataSO.Level,
+                        dataSO.Type == PinType.ADD,
+                        pinBiome,
+                        out PinAbilityStep biomeStep,
+                        out _,
+                        out _))
+                    {
+                        steps.Add(biomeStep);
+                    }
 
-                _areaPlus = currentChar.CalculatePValue(_areaPlus);
-                _multiplier = currentChar.CalculateXValue(_multiplier);
-
+                    OnAirSpotCategory spotCat = (OnAirSpotCategory)pinData.ClaimedSpotCategory;
+                    if (spotCat != OnAirSpotCategory.None && OnAirSpotLogic.GetBonusP(spotCat) > 0)
+                    {
+                        steps.Add(OnAirSpotLogic.CreateSpotBonusStep(spotCat));
+                    }
+                }
             }
 
-            return (int)((_areaScore + _areaPlus) * _multiplier);
+            return PinScoringEngine.Evaluate(baseAreaSqM, steps);
+        }
+
+        public void GetCurrentPinBonusSummary(out int biomeMatchCount, out int spotCount, out int spotBonusP)
+        {
+            biomeMatchCount = 0;
+            spotCount = 0;
+            spotBonusP = 0;
+
+            if (_locationDatas == null)
+                return;
+
+            for (int i = 0; i < _locationDatas.Count; i++)
+            {
+                POICharacterData pinData = _locationDatas[i];
+                if (pinData == null || pinData.isDebug)
+                    continue;
+
+                CharacterSO dataSO = pinData.GetCharacterSO();
+                if (dataSO != null && MapBiomeLogic.IsBiomeMatch(dataSO.CharacterName, (MapBiomeType)pinData.BiomeType))
+                    biomeMatchCount++;
+
+                OnAirSpotCategory spotCat = (OnAirSpotCategory)pinData.ClaimedSpotCategory;
+                int spotBonus = OnAirSpotLogic.GetBonusP(spotCat);
+                if (spotBonus > 0)
+                {
+                    spotCount++;
+                    spotBonusP += spotBonus;
+                }
+            }
+        }
+
+        public int CalculateCharacterAbility()
+        {
+            PinScoreBreakdown breakdown = EvaluateCurrentPins(_areaScore);
+            _areaPlus = breakdown.AreaBonusP;
+            _multiplier = breakdown.MultiplierX;
+            return breakdown.TotalScore;
         }
 
 
         public void ResolvePoints()
+        {
+            ResolvePointsInternal(forceIgnoreSliverWarning: false);
+        }
+
+        public void ResolvePointsConfirmed()
+        {
+            ResolvePointsInternal(forceIgnoreSliverWarning: true);
+        }
+
+        private void ResolvePointsInternal(bool forceIgnoreSliverWarning)
         {
             if (_spawnedObjects.Count < 3)
             {
@@ -396,25 +763,58 @@ namespace Mapbox.Examples
                 return;
             }
 
-            if (!GameManager.Instance.CalculateResolve() && isDebug == false)
+            if (HasResolvedToday)
             {
                 GameManager.Instance.PopupMessage("이미 오늘 하루치 결산을 했습니다!");
                 return;
             }
 
+            if (!forceIgnoreSliverWarning && TryGetTriangleMetrics(out TriangleMetrics metrics) && metrics.IsSliver)
+            {
+                EnsureUiAndOverlayControllers();
+                if (_hudController != null)
+                {
+                    _hudController.ShowSliverConfirmDialog(metrics, ResolvePointsConfirmed);
+                    return;
+                }
+
+                if (!_sliverWarningAcknowledged)
+                {
+                    _sliverWarningAcknowledged = true;
+                    GameManager.Instance.PopupMessage("삼각형이 너무 좁습니다! 그대로 결산하려면 한 번 더 눌러주세요.");
+                    return;
+                }
+            }
+
+            if (!isDebug && !GameManager.Instance.CalculateResolve())
+            {
+                GameManager.Instance.PopupMessage("이미 오늘 하루치 결산을 했습니다!");
+                return;
+            }
 
             CalculateArea();
 
-            int TotalScore = CalculateCharacterAbility();
+            PinScoreBreakdown breakdown = EvaluateCurrentPins(_areaScore);
+            _areaPlus = breakdown.AreaBonusP;
+            _multiplier = breakdown.MultiplierX;
+            int totalScore = breakdown.TotalScore;
 
-            if(!_locationDatas.Any(x => x.isDebug))
+            if (!_locationDatas.Any(x => x.isDebug))
             {
-                GameManager.Instance.AddScore((int)TotalScore);
+                GameManager.Instance.AddScore(totalScore);
+                GameManager.Instance.RecordTriangleSettlement(totalScore, _areaScore);
+                GameManager.Instance.MarkSpotsClaimedToday(
+                    _locationDatas
+                        .Where(x => !string.IsNullOrEmpty(x.ClaimedSpotId))
+                        .Select(x => x.ClaimedSpotId));
             }
 
-            GameManager.Instance.PopupMessage((int)TotalScore, (int)_areaScore, (int)_areaPlus, (int)_multiplier);
+            _sliverWarningAcknowledged = false;
+            AudioManager.Instance?.PlaySettlementChime();
+            GameManager.Instance.PopupMessage(totalScore, breakdown.BaseAreaRounded, breakdown.AreaBonusRounded, breakdown.MultiplierX);
 
             GameManager.Instance.SaveProgress();
+            NotifyPinsChanged();
         }
 
         // 결산 연출: 핀 전체가 보이게 한 번에 줌아웃 → 3초 후 플레이어로 복귀

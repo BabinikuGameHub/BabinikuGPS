@@ -42,6 +42,8 @@ public class PlayerLocationFollower : MonoBehaviour
     int _rejectedCount;
 
     bool _initialFlipX;
+    Vector3 _lastWorldPosition;
+    bool _hasWorldPosition;
 
     public bool HasFix => _hasFix;
     public Vector2d FilteredLocation => Conversions.MetersToLatLon(_filteredMeters);
@@ -137,14 +139,23 @@ public class PlayerLocationFollower : MonoBehaviour
             // 절대 좌표(1e7 단위)는 float 정밀도가 부족하므로 목표와의 오프셋만 float로 보간
             Vector2 offset = new Vector2((float)(_displayMeters.x - _filteredMeters.x), (float)(_displayMeters.y - _filteredMeters.y));
             Vector2 newOffset = Vector2.SmoothDamp(offset, Vector2.zero, ref _velocity, _smoothTime);
-            Vector2d previous = _displayMeters;
             _displayMeters = new Vector2d(_filteredMeters.x + newOffset.x, _filteredMeters.y + newOffset.y);
-
-            UpdateFacing((float)(_displayMeters.x - previous.x) / dt);
         }
 
         // 기존 ImmediatePositionWithLocationProvider와 동일하게 localPosition에 대입 (부모 GPSMap은 원점)
         Vector3 worldPosition = _map.GeoToWorldPosition(Conversions.MetersToLatLon(_displayMeters), false);
+        if (dt > 0f && _hasWorldPosition)
+        {
+            Vector3 worldDelta = worldPosition - _lastWorldPosition;
+            Camera cam = GameManager.ActiveCamera;
+            float horizontalSpeed = cam != null
+                ? Vector3.Dot(worldDelta, cam.transform.right) / dt
+                : (worldDelta.x / dt);
+            UpdateFacing(horizontalSpeed);
+        }
+        _lastWorldPosition = worldPosition;
+        _hasWorldPosition = true;
+
         if ((transform.localPosition - worldPosition).sqrMagnitude > 1e-8f)
             transform.localPosition = worldPosition;
     }

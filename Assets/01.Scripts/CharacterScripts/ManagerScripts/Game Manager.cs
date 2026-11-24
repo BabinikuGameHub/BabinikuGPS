@@ -1,3 +1,4 @@
+using BabinikuGPS.Core;
 using Mapbox.Examples;
 using Mapbox.Json;
 using System;
@@ -67,6 +68,28 @@ public class GameManager : MonoBehaviour
     }
 
     private int _resolveNum = 1;
+    private PlayerLifetimeRecords _lifetimeRecords = new();
+    private bool _hasCompletedTutorial;
+    private long _lastCafeClaimUtcTicks;
+    private HashSet<string> _claimedSpotIdsToday = new();
+
+    public event Action CharacterRosterChanged;
+    public event Action ClaimedSpotsChanged;
+
+    public PlayerLifetimeRecords LifetimeRecords => _lifetimeRecords;
+    public bool HasCompletedTutorial => _hasCompletedTutorial;
+    public long LastCafeClaimUtcTicks => _lastCafeClaimUtcTicks;
+    public IReadOnlyCollection<string> ClaimedSpotIdsToday => _claimedSpotIdsToday;
+
+    public bool HasClaimedSpotToday(string spotId)
+    {
+        return !string.IsNullOrEmpty(spotId) && _claimedSpotIdsToday.Contains(spotId);
+    }
+
+    public HashSet<string> CopyClaimedSpotIdsToday()
+    {
+        return new HashSet<string>(_claimedSpotIdsToday);
+    }
 
     private void Awake()
     {
@@ -79,9 +102,12 @@ public class GameManager : MonoBehaviour
         saveFilePath = Path.Combine(Application.persistentDataPath, "playerData.json");
         LoadProgress();
 
-        CafeFieldManager.Instance.InitializeWithSaveData();
+        if (CafeFieldManager.Instance != null)
+            CafeFieldManager.Instance.InitializeWithSaveData();
 
         InvokeRepeating("CheckResetTime", 0f, 60f);
+
+        TutorialOverlayScript.ShowIfNeeded();
     }
 
     //초기화 관련
@@ -103,17 +129,7 @@ public class GameManager : MonoBehaviour
 
     bool IsResetTime(DateTime lastTime)
     {
-        DateTime currentTime = System.DateTime.Now;
-
-
-        DateTime fourAmToday = new DateTime(currentTime.Year, currentTime.Month, currentTime.Day, 4, 0, 0);
-
-        if (currentTime > lastTime && currentTime > fourAmToday && lastTime < fourAmToday)
-        {
-            return true;
-        }
-
-        return false;
+        return DailyResetSchedule.IsResetDue(lastTime, DateTime.Now);
     }
 
     void ResetResolveNum()
@@ -130,6 +146,8 @@ public class GameManager : MonoBehaviour
     {
         ResetResolveNum();
         ResetPOI();
+        _claimedSpotIdsToday.Clear();
+        ClaimedSpotsChanged?.Invoke();
 
         SaveProgress();
 
@@ -140,13 +158,50 @@ public class GameManager : MonoBehaviour
     //세이브 로드 관련
     public void SaveProgress()
     {
-        PlayerData.SaveProgress(_currentScore, _currentCharacters, LastResetTime);
+        PlayerData.SaveProgress(
+            _currentScore,
+            _currentCharacters,
+            LastResetTime,
+            _lifetimeRecords,
+            _hasCompletedTutorial,
+            _lastCafeClaimUtcTicks,
+            _claimedSpotIdsToday);
 
     }
 
     public void LoadProgress()
     {
         _playerData = PlayerData.LoadProgress();
+    }
+
+    public void SetCafeAndSpotData(long lastCafeClaimUtcTicks, IEnumerable<string> claimedSpotIds)
+    {
+        _lastCafeClaimUtcTicks = Math.Max(0L, lastCafeClaimUtcTicks);
+        _claimedSpotIdsToday = claimedSpotIds != null
+            ? new HashSet<string>(claimedSpotIds.Where(id => !string.IsNullOrEmpty(id)))
+            : new HashSet<string>();
+        ClaimedSpotsChanged?.Invoke();
+    }
+
+    public void SetLifetimeData(PlayerLifetimeRecords records, bool hasCompletedTutorial)
+    {
+        _lifetimeRecords = records ?? new PlayerLifetimeRecords();
+        _hasCompletedTutorial = hasCompletedTutorial;
+    }
+
+    public void MarkTutorialCompleted()
+    {
+        if (_hasCompletedTutorial)
+            return;
+
+        _hasCompletedTutorial = true;
+        SaveProgress();
+    }
+
+    public void RecordTriangleSettlement(int totalScore, double areaSqM)
+    {
+        _lifetimeRecords ??= new PlayerLifetimeRecords();
+        _lifetimeRecords.RecordSettlement(totalScore, areaSqM);
     }
     
     public void SetPoints(int points)
@@ -172,6 +227,9 @@ public class GameManager : MonoBehaviour
     }
 
     public void SetLastResetTime(DateTime lastResetTime) { LastResetTime = lastResetTime;}
+
+    public int GetResolveNum() => _resolveNum;
+    public void SetResolveNum(int resolveNum) { _resolveNum = resolveNum; }
 
     private void OnApplicationQuit()
     {
@@ -256,10 +314,33 @@ public class GameManager : MonoBehaviour
         }
     }
 
+    public int GetOwnedCharacterCount(CharacterSO charSO)
+    {
+        if (charSO == null || !_currentCharacters.TryGetValue(charSO, out int owned))
+            return 0;
+        return Mathf.Max(0, owned);
+    }
+
+    public int GetAvailableCharacterCount(CharacterSO charSO)
+    {
+        if (charSO == null || !_currentCharacters.TryGetValue(charSO, out int owned))
+            return 0;
+        int deployed = MapPOIManager.Instance != null ? MapPOIManager.Instance.GetDeployedCount(charSO) : 0;
+        return Mathf.Max(0, owned - deployed);
+    }
+
     public void AddObtainedCharacters(List<CharacterSO> CharacterList)
     {
+        if (CharacterList == null || CharacterList.Count == 0)
+            return;
+
+        if (_lastCafeClaimUtcTicks <= 0L)
+            _lastCafeClaimUtcTicks = DateTime.UtcNow.Ticks;
+
         foreach(CharacterSO addingCharacter in CharacterList)
         {
+            if (addingCharacter == null)
+                continue;
 
             if (_currentCharacters.ContainsKey(addingCharacter))
             {
@@ -271,6 +352,98 @@ public class GameManager : MonoBehaviour
                 _currentCharacters.Add(addingCharacter, 1);
             }
         }
+
+        if (CafeFieldManager.Instance != null && CafeFieldManager.Instance.gameObject.activeInHierarchy)
+            CafeFieldManager.Instance.InitializeWithSaveData();
+
+        CharacterRosterChanged?.Invoke();
+    }
+
+    public bool TryPromoteCharacter(CharacterSO sourceSO, out CharacterSO nextLevelSO)
+    {
+        nextLevelSO = null;
+        if (sourceSO == null || GachaManager.Instance == null)
+            return false;
+
+        nextLevelSO = GachaManager.Instance.FindNextLevelSO(sourceSO);
+        int sourceOwned = GetOwnedCharacterCount(sourceSO);
+        int deployed = MapPOIManager.Instance != null ? MapPOIManager.Instance.GetDeployedCount(sourceSO) : 0;
+        int targetOwned = nextLevelSO != null ? GetOwnedCharacterCount(nextLevelSO) : 0;
+
+        if (!CharacterPromotionLogic.TryComputePromotion(
+            sourceSO.Level,
+            sourceOwned,
+            deployed,
+            targetOwned,
+            nextLevelSO != null,
+            out int nextSourceOwned,
+            out int nextTargetOwned))
+        {
+            return false;
+        }
+
+        _currentCharacters[sourceSO] = nextSourceOwned;
+        _currentCharacters[nextLevelSO] = nextTargetOwned;
+
+        if (CafeFieldManager.Instance != null && CafeFieldManager.Instance.gameObject.activeInHierarchy)
+            CafeFieldManager.Instance.InitializeWithSaveData();
+
+        SaveProgress();
+        CharacterRosterChanged?.Invoke();
+        return true;
+    }
+
+    public int GetCafeHourlyRate()
+    {
+        if (_currentCharacters == null || _currentCharacters.Count == 0)
+            return 0;
+
+        List<CafeRosterEntry> roster = new List<CafeRosterEntry>(_currentCharacters.Count);
+        foreach (KeyValuePair<CharacterSO, int> pair in _currentCharacters)
+        {
+            if (pair.Key == null || pair.Value <= 0)
+                continue;
+
+            roster.Add(new CafeRosterEntry(pair.Key.Level, pair.Value));
+        }
+
+        return CafeIdleBonusLogic.ComputeHourlyRate(roster);
+    }
+
+    public CafeIdleStatus GetCafeIdleStatus()
+    {
+        return CafeIdleBonusLogic.Evaluate(
+            _lastCafeClaimUtcTicks,
+            DateTime.UtcNow.Ticks,
+            GetCafeHourlyRate());
+    }
+
+    public int ClaimCafeIdleBonus()
+    {
+        CafeIdleStatus status = GetCafeIdleStatus();
+        if (!status.CanClaim || status.PendingPoints <= 0)
+            return 0;
+
+        _lastCafeClaimUtcTicks = DateTime.UtcNow.Ticks;
+        AddScore(status.PendingPoints);
+        SaveProgress();
+        return status.PendingPoints;
+    }
+
+    public void MarkSpotsClaimedToday(IEnumerable<string> spotIds)
+    {
+        if (spotIds == null)
+            return;
+
+        bool changed = false;
+        foreach (string spotId in spotIds)
+        {
+            if (!string.IsNullOrEmpty(spotId) && _claimedSpotIdsToday.Add(spotId))
+                changed = true;
+        }
+
+        if (changed)
+            ClaimedSpotsChanged?.Invoke();
     }
 
     //공용
@@ -289,7 +462,7 @@ public class GameManager : MonoBehaviour
         scorePopupScript.PopupScoreEvent(score);
     }
 
-    public void PopupMessage(int score, int areaBase, int areaPlus, int multiplier)
+    public void PopupMessage(int score, int areaBase, int areaPlus, double multiplier)
     {
         GameObject popup = Instantiate(_popupPrefab, CommonPanel.transform);
         ScorePopupScript scorePopupScript = popup.GetComponent<ScorePopupScript>();
@@ -300,8 +473,8 @@ public class GameManager : MonoBehaviour
 [System.Serializable]
 public class PlayerData
 {
-    // 세이브 포맷 버전. 1 이하(필드 없음) = 캐릭터 보유 수를 캐릭터 리스트 인덱스 순서의 배열로 저장하던 구버전
-    public const int CURRENT_VERSION = 2;
+    // 세이브 포맷 버전. 1 이하 = 배열, 2 = uniqueID+결산, 3 = 누적기록+튜토리얼, 4 = 카페 방치+오늘의 방송스팟
+    public const int CURRENT_VERSION = 4;
 
     public int version;
     public int points;
@@ -313,19 +486,59 @@ public class PlayerData
     public DateTime ResetTime;
     public int RemainingPins;
     public int MaxPins;
+    public bool HasResolvedToday;
+    public int totalTrianglesSettled;
+    public int bestSingleDayScore;
+    public double largestTriangleAreaSqM;
+    public long totalPointsEarned;
+    public bool hasCompletedTutorial;
+    public long lastCafeClaimUtcTicks;
+    public List<string> claimedSpotIdsToday;
+
     public void ResetPOI()
     {
         poiData = new();
+        claimedSpotIdsToday = new();
         MapPOIManager.Instance.ResetPOIs();
     }
 
-    public static void SaveProgress(int currentScore, Dictionary<CharacterSO, int> currentCharacters, DateTime LastResetTime )
+    public static void SaveProgress(int currentScore, Dictionary<CharacterSO, int> currentCharacters, DateTime LastResetTime)
+    {
+        PlayerLifetimeRecords records = GameManager.Instance != null ? GameManager.Instance.LifetimeRecords : null;
+        bool tutorialDone = GameManager.Instance != null && GameManager.Instance.HasCompletedTutorial;
+        long cafeTicks = GameManager.Instance != null ? GameManager.Instance.LastCafeClaimUtcTicks : 0L;
+        IReadOnlyCollection<string> claimedSpots = GameManager.Instance != null ? GameManager.Instance.ClaimedSpotIdsToday : null;
+        SaveProgress(currentScore, currentCharacters, LastResetTime, records, tutorialDone, cafeTicks, claimedSpots);
+    }
+
+    public static void SaveProgress(
+        int currentScore,
+        Dictionary<CharacterSO, int> currentCharacters,
+        DateTime LastResetTime,
+        PlayerLifetimeRecords lifetimeRecords,
+        bool tutorialDone)
+    {
+        long cafeTicks = GameManager.Instance != null ? GameManager.Instance.LastCafeClaimUtcTicks : 0L;
+        IReadOnlyCollection<string> claimedSpots = GameManager.Instance != null ? GameManager.Instance.ClaimedSpotIdsToday : null;
+        SaveProgress(currentScore, currentCharacters, LastResetTime, lifetimeRecords, tutorialDone, cafeTicks, claimedSpots);
+    }
+
+    public static void SaveProgress(
+        int currentScore,
+        Dictionary<CharacterSO, int> currentCharacters,
+        DateTime LastResetTime,
+        PlayerLifetimeRecords lifetimeRecords,
+        bool tutorialDone,
+        long lastCafeClaimUtcTicks,
+        IEnumerable<string> claimedSpots)
     {
         Dictionary<string, int> characterCounts = new();
         foreach (KeyValuePair<CharacterSO, int> pair in currentCharacters)
         {
             characterCounts[pair.Key.uniqueID] = pair.Value;
         }
+
+        PlayerLifetimeRecords safeRecords = lifetimeRecords ?? new PlayerLifetimeRecords();
 
         PlayerData data = new PlayerData
         {
@@ -336,6 +549,14 @@ public class PlayerData
             ResetTime = LastResetTime,
             RemainingPins = MapPOIManager.Instance.RemainingPin,
             MaxPins = MapPOIManager.Instance.MaxPin,
+            HasResolvedToday = GameManager.Instance.GetResolveNum() <= 0,
+            totalTrianglesSettled = safeRecords.TotalTrianglesSettled,
+            bestSingleDayScore = safeRecords.BestSingleDayScore,
+            largestTriangleAreaSqM = safeRecords.LargestTriangleAreaSqM,
+            totalPointsEarned = safeRecords.TotalPointsEarned,
+            hasCompletedTutorial = tutorialDone,
+            lastCafeClaimUtcTicks = lastCafeClaimUtcTicks,
+            claimedSpotIdsToday = claimedSpots != null ? claimedSpots.Where(s => !string.IsNullOrEmpty(s)).Distinct().ToList() : new List<string>(),
         };
 
 
@@ -359,6 +580,8 @@ public class PlayerData
             //string json = PlayerPrefs.GetString("Progress", "");
 
             PlayerData playerData = JsonConvert.DeserializeObject<PlayerData>(json);
+            if (playerData == null)
+                playerData = CreateDefaultNewSave();
 
             playerData.MigrateIfNeeded();
 
@@ -368,15 +591,7 @@ public class PlayerData
         }
         else
         {
-            PlayerData playerData = new PlayerData
-            {
-                version = CURRENT_VERSION,
-                points = 25000,
-                characters = new Dictionary<string, int>(),
-                poiData = new List<POICharacterData>(),
-                RemainingPins = 3,
-                MaxPins = 3,
-            };
+            PlayerData playerData = CreateDefaultNewSave();
 
             playerData.ApplyData();
 
@@ -384,7 +599,25 @@ public class PlayerData
         }
     }
 
-    // 구버전 세이브(인덱스 배열)를 uniqueID 키로 1회 변환. 다음 저장부터 새 포맷으로 기록된다
+    private static PlayerData CreateDefaultNewSave()
+    {
+        return new PlayerData
+        {
+            version = CURRENT_VERSION,
+            points = 25000,
+            characters = new Dictionary<string, int>(),
+            poiData = new List<POICharacterData>(),
+            ResetTime = DateTime.Now,
+            RemainingPins = 3,
+            MaxPins = 3,
+            HasResolvedToday = false,
+            hasCompletedTutorial = false,
+            lastCafeClaimUtcTicks = 0L,
+            claimedSpotIdsToday = new List<string>(),
+        };
+    }
+
+    // 구버전 세이브(인덱스 배열/v2/v3)를 순차적으로 최신 포맷으로 마이그레이션
     public void MigrateIfNeeded()
     {
         if (version >= CURRENT_VERSION)
@@ -392,18 +625,40 @@ public class PlayerData
 
         characters ??= new Dictionary<string, int>();
 
-        if (currentCharacters != null)
+        if (version < 2)
         {
-            // 구버전은 GachaManager의 캐릭터 리스트 순서대로 저장했다
-            List<CharacterSO> characterList = GachaManager.Instance.GetCharacterList();
-            for (int i = 0; i < currentCharacters.Length && i < characterList.Count; i++)
+            if (currentCharacters != null)
             {
-                characters[characterList[i].uniqueID] = currentCharacters[i];
+                // 구버전은 GachaManager의 캐릭터 리스트 순서대로 저장했다
+                List<CharacterSO> characterList = GachaManager.Instance.GetCharacterList();
+                for (int i = 0; i < currentCharacters.Length && i < characterList.Count; i++)
+                {
+                    characters[characterList[i].uniqueID] = currentCharacters[i];
+                }
             }
+
+            currentCharacters = null;
+            version = 2;
         }
 
-        currentCharacters = null;
-        version = CURRENT_VERSION;
+        if (version < 3)
+        {
+            bool hasExistingProgress = HasResolvedToday
+                || (poiData != null && poiData.Count > 0)
+                || characters.Values.Any(v => v > 0);
+            if (hasExistingProgress)
+                hasCompletedTutorial = true;
+
+            version = 3;
+        }
+
+        if (version < 4)
+        {
+            if (lastCafeClaimUtcTicks <= 0L && characters.Values.Any(v => v > 0))
+                lastCafeClaimUtcTicks = DateTime.UtcNow.Ticks;
+            claimedSpotIdsToday ??= new List<string>();
+            version = CURRENT_VERSION;
+        }
     }
 
     public void ApplyData()
@@ -411,6 +666,15 @@ public class PlayerData
         GameManager.Instance.SetPoints(points);
         GameManager.Instance.SetCharacters(characters);
         GameManager.Instance.SetLastResetTime(ResetTime);
+        GameManager.Instance.SetResolveNum(HasResolvedToday ? 0 : 1);
+        GameManager.Instance.SetCafeAndSpotData(lastCafeClaimUtcTicks, claimedSpotIdsToday);
+        GameManager.Instance.SetLifetimeData(
+            new PlayerLifetimeRecords(
+                totalTrianglesSettled,
+                bestSingleDayScore,
+                largestTriangleAreaSqM,
+                totalPointsEarned),
+            hasCompletedTutorial);
         MapPOIManager.Instance.SetLocations(poiData);
 
         if (MaxPins < 3)

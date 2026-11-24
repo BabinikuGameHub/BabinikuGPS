@@ -36,7 +36,7 @@ public class CharPrefabScript : MonoBehaviour
     {
         _poiData = POIData;
 
-        CharacterSO characterSO = GachaManager.Instance.GetSOByName(POIData.Name);
+        CharacterSO characterSO = POIData.GetCharacterSO();
 
         if (characterSO == null)
         {

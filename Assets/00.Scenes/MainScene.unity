@@ -14,12 +14,12 @@ OcclusionCullingSettings:
 RenderSettings:
   m_ObjectHideFlags: 0
   serializedVersion: 9
-  m_Fog: 0
-  m_FogColor: {r: 0.5, g: 0.5, b: 0.5, a: 1}
-  m_FogMode: 3
+  m_Fog: 1
+  m_FogColor: {r: 0.79, g: 0.92, b: 0.99, a: 1}
+  m_FogMode: 1
   m_FogDensity: 0.01
-  m_LinearFogStart: 0
-  m_LinearFogEnd: 300
+  m_LinearFogStart: 160
+  m_LinearFogEnd: 360
   m_AmbientSkyColor: {r: 0.212, g: 0.227, b: 0.259, a: 1}
   m_AmbientEquatorColor: {r: 0.114, g: 0.125, b: 0.133, a: 1}
   m_AmbientGroundColor: {r: 0.047, g: 0.043, b: 0.035, a: 1}
@@ -278,7 +278,7 @@ PrefabInstance:
       objectReference: {fileID: 1221065002}
     - target: {fileID: 707204840322949707, guid: bb33188b14ef9cb4cb6fcec407b020e5, type: 3}
       propertyPath: isDebug
-      value: 1
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 707204840322949707, guid: bb33188b14ef9cb4cb6fcec407b020e5, type: 3}
       propertyPath: _debugText
@@ -9109,7 +9109,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 3033966399946380902, guid: a5f568dc80339b24e8c90294bd5342d1, type: 3}
       propertyPath: _imagery._layerProperty.sourceType
-      value: 6
+      value: 7
       objectReference: {fileID: 0}
     - target: {fileID: 3033966399946380902, guid: a5f568dc80339b24e8c90294bd5342d1, type: 3}
       propertyPath: _terrain._layerProperty.sourceType
@@ -9125,7 +9125,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 3033966399946380902, guid: a5f568dc80339b24e8c90294bd5342d1, type: 3}
       propertyPath: _vectorData._layerProperty._sourceType
-      value: 1
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 3033966399946380902, guid: a5f568dc80339b24e8c90294bd5342d1, type: 3}
       propertyPath: _options.placementOptions.placementType
@@ -9177,7 +9177,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 3033966399946380902, guid: a5f568dc80339b24e8c90294bd5342d1, type: 3}
       propertyPath: _vectorData._layerProperty.sourceOptions.layerSource.Id
-      value: mapbox.mapbox-streets-v7
+      value: mapbox.3d-buildings,mapbox.mapbox-streets-v7
       objectReference: {fileID: 0}
     - target: {fileID: 3033966399946380902, guid: a5f568dc80339b24e8c90294bd5342d1, type: 3}
       propertyPath: _vectorData._layerProperty.tileJsonData.LayerDisplayNames.Array.size
@@ -9357,7 +9357,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 7127710975675634778, guid: a5f568dc80339b24e8c90294bd5342d1, type: 3}
       propertyPath: field of view
-      value: 100
+      value: 55
       objectReference: {fileID: 0}
     - target: {fileID: 7127710975675634778, guid: a5f568dc80339b24e8c90294bd5342d1, type: 3}
       propertyPath: far clip plane

@@ -23,6 +23,9 @@ public class CameraController : MonoBehaviour
 
     void Update()
     {
+        if (mainCamera == null || !mainCamera.gameObject.activeInHierarchy || (GameManager.ActiveCamera != null && GameManager.ActiveCamera != mainCamera))
+            return;
+
         HandleTouchInput();
         HandleMouseInput();
     }
@@ -35,6 +38,11 @@ public class CameraController : MonoBehaviour
             Touch touch = Input.GetTouch(0);
             if (touch.phase == TouchPhase.Began)
             {
+                if (UnityEngine.EventSystems.EventSystem.current != null
+                    && (UnityEngine.EventSystems.EventSystem.current.IsPointerOverGameObject(touch.fingerId)
+                        || UnityEngine.EventSystems.EventSystem.current.IsPointerOverGameObject()))
+                    return;
+
                 Ray ray = mainCamera.ScreenPointToRay(touch.position);
                 if (Physics.Raycast(ray, out RaycastHit hit))
                 {
@@ -81,6 +89,9 @@ public class CameraController : MonoBehaviour
         // 마우스 입력 처리 (에디터에서 터치 입력을 시뮬레이트)
         if (Input.GetMouseButtonDown(0))
         {
+            if (UnityEngine.EventSystems.EventSystem.current != null && UnityEngine.EventSystems.EventSystem.current.IsPointerOverGameObject())
+                return;
+
             Ray ray = mainCamera.ScreenPointToRay(Input.mousePosition);
             if (Physics.Raycast(ray, out RaycastHit hit))
             {

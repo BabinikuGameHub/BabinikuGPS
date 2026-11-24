@@ -2,14 +2,13 @@ using Mapbox.Unity.Location;
 using Mapbox.Unity.Map;
 using Mapbox.Unity.Utilities;
 using Mapbox.Utils;
-using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.Events;
 
-// Mapbox 예제(QuadTreeCameraMovement)에서 분리한 맵 카메라 조작 스크립트
+// Pokémon GO 스타일 3D 틸트 + 플레이어 중심 360° 오빗 + 줌 카메라 컨트롤러
 public class MapCameraController : MonoBehaviour
 {
     public static MapCameraController Instance;
@@ -36,14 +35,14 @@ public class MapCameraController : MonoBehaviour
     [SerializeField]
     GameObject _debugReticle;
 
-    // 기준 줌(_referenceZoom)일 때의 카메라 높이. 줌 1단계 = 높이 2배
+    // 기준 줌(_referenceZoom)일 때의 카메라 높이/거리. 줌 1단계 = 거리 2배
     [SerializeField]
     float _baseHeight = 100f;
 
     [Header("Zoom")]
     [SerializeField] float _defaultZoom = 17f;
-    [SerializeField] float _minZoom = 14f;
-    [SerializeField] float _maxZoom = 19f;
+    [SerializeField] float _minZoom = 14.5f;
+    [SerializeField] float _maxZoom = 18.5f;
 
     // 렌더 줌과 타일 줌 차이가 이 값을 넘을 때만 타일 줌 변경 (0.5 초과로 둬서 경계에서 매 프레임 재구축 방지).
     // 같은 타일 줌 안에서의 시야 변화는 QuadTreeTileProvider가 카메라 이동을 감지해 알아서 타일 범위를 갱신한다
@@ -53,33 +52,51 @@ public class MapCameraController : MonoBehaviour
     // 플레이어 캐릭터(PlayerLocationFollower의 스무딩)보다 크게 둬서 카메라가 살짝 뒤따라오게
     [SerializeField] float _followSmoothTime = 0.6f;
 
+    [Header("Perspective & Orbit")]
+    [SerializeField] float _cameraFov = 55f;
+    [SerializeField] float _baseDistance = 115f;
+    [SerializeField] float _closePitch = 42f;
+    [SerializeField] float _farPitch = 62f;
+    [SerializeField] float _settlementPitch = 72f;
+    [SerializeField] float _lookAheadRatio = 0.16f;
+    [SerializeField] float _orbitDegreesPerScreenWidth = 220f;
+    [SerializeField] float _orbitSmoothTime = 0.08f;
+
     // 맵 월드 스케일의 기준 줌. 맵 초기화 시 AbstractMap.InitialZoom으로 덮어씀
     int _referenceZoom = 17;
 
-    float _renderZoom = 17f;   // 연속값. 카메라 높이를 결정
+    float _renderZoom = 17f;   // 연속값. 카메라 거리를 결정
     int _tileZoom = 17;        // 정수. 맵 타일 해상도를 결정
 
     float _defaultFarClip;
     bool _isFlying;
+    bool _isResetSmoothing;
 
     PlayerLocationFollower _playerFollower;
-    // 추종 중 카메라 위치(메르카토르 미터). 맵 재중심에 영향받지 않도록 위경도 공간에서 보간
+    // 추종 중 카메라 피벗 위치(메르카토르 미터). 맵 재중심에 영향받지 않도록 위경도 공간에서 보간
     Vector2d _cameraMeters;
     Vector2 _cameraFollowVelocity;
     bool _hasCameraMeters;
+
+    float _targetYaw;
+    float _currentYaw;
+    float _yawVelocity;
+    float _currentPitch = 48f;
+    float _pitchVelocity;
+    float _currentLookAhead = 0.16f;
+    float _lookAheadVelocity;
+    float _zoomSmoothVelocity;
 
     public float Zoom => _renderZoom;
 
     public UnityEvent OnZoomChange;
 
-    // true = 플레이어 추종, false = 수동 조작(디버그 핀 모드)
+    // true = 플레이어 추종, false = 수동 조작(디버그/연출)
     public UnityEvent<bool> OnFollowModeChanged = new();
 
     public bool IsFollowingPlayer => _isFollowingPlayer;
 
     private bool _isFollowingPlayer;
-    private Vector3 _origin;
-    private Vector3 _mousePosition;
     private Vector3 _mousePositionPrevious;
     private bool _shouldDrag;
     private bool _isInitialized = false;
@@ -96,7 +113,13 @@ public class MapCameraController : MonoBehaviour
         Instance = this;
 
         if (_referenceCamera != null)
+        {
             _defaultFarClip = _referenceCamera.farClipPlane;
+            _referenceCamera.fieldOfView = _cameraFov;
+        }
+
+        if (_mapManager != null && _mapManager.GetComponent<MapStyleController>() == null)
+            _mapManager.gameObject.AddComponent<MapStyleController>();
     }
 
     void Start()
@@ -104,18 +127,34 @@ public class MapCameraController : MonoBehaviour
         if (null == _referenceCamera)
         {
             _referenceCamera = GetComponent<Camera>();
-            if (null == _referenceCamera) { Debug.LogErrorFormat("{0}: reference camera not set", this.GetType().Name); }
+            if (null == _referenceCamera)
+            {
+                Debug.LogErrorFormat("{0}: reference camera not set", this.GetType().Name);
+            }
+            else
+            {
+                _defaultFarClip = _referenceCamera.farClipPlane;
+                _referenceCamera.fieldOfView = _cameraFov;
+            }
         }
+        else
+        {
+            _referenceCamera.fieldOfView = _cameraFov;
+        }
+
+        _currentPitch = PitchForZoom(_renderZoom);
+        _currentLookAhead = _lookAheadRatio;
+
         _mapManager.OnInitialized += () =>
         {
             _isInitialized = true;
             _referenceZoom = _mapManager.InitialZoom;
             _tileZoom = _mapManager.AbsoluteZoom;
-            ApplyCameraHeight();
+            ApplyCameraFollowTransform();
         };
 
         _isFollowingPlayer = true;
-        _playerFollower = _playerCharacter.GetComponent<PlayerLocationFollower>();
+        _playerFollower = _playerCharacter != null ? _playerCharacter.GetComponent<PlayerLocationFollower>() : null;
         _locationProvider = LocationProviderFactory.Instance.DefaultLocationProvider;
         _locationProvider.OnLocationUpdated += UpdateCurrentLocation;
     }
@@ -127,27 +166,87 @@ public class MapCameraController : MonoBehaviour
 
     public void Update()
     {
-        if (Input.GetMouseButtonDown(0) && EventSystem.current.IsPointerOverGameObject())
-        {
-            _dragStartedOnUI = true;
-        }
+        UpdateUIDragFlag();
 
-        if (Input.GetMouseButtonUp(0))
+        _currentYaw = Mathf.SmoothDampAngle(_currentYaw, _targetYaw, ref _yawVelocity, _orbitSmoothTime);
+
+        if (_isFollowingPlayer && !_isFlying)
+            FollowPlayer();
+    }
+
+    void UpdateUIDragFlag()
+    {
+        if (EventSystem.current == null)
         {
             _dragStartedOnUI = false;
+            return;
         }
 
-        if (_isFollowingPlayer)
-            FollowPlayer();
+        if (Input.touchSupported && Input.touchCount > 0)
+        {
+            Touch t0 = Input.GetTouch(0);
+            if (t0.phase == TouchPhase.Began && EventSystem.current.IsPointerOverGameObject(t0.fingerId))
+                _dragStartedOnUI = true;
+            else if (Input.touchCount == 1 && (t0.phase == TouchPhase.Ended || t0.phase == TouchPhase.Canceled))
+                _dragStartedOnUI = false;
+        }
+        else
+        {
+            if (Input.GetMouseButtonDown(0) && EventSystem.current.IsPointerOverGameObject())
+                _dragStartedOnUI = true;
+
+            if (Input.GetMouseButtonUp(0) || !Input.GetMouseButton(0))
+                _dragStartedOnUI = false;
+        }
     }
 
     void FollowPlayer()
     {
-        if (!_isInitialized || _playerFollower == null || !_playerFollower.HasFix)
+        if (_isResetSmoothing)
         {
-            SetCameraGroundPosition(_playerCharacter.transform.position);
-            return;
+            float targetDefaultZoom = Mathf.Clamp(_defaultZoom, _minZoom, _maxZoom);
+            float targetDefaultPitch = PitchForZoom(targetDefaultZoom);
+
+            _renderZoom = Mathf.SmoothDamp(_renderZoom, targetDefaultZoom, ref _zoomSmoothVelocity, 0.35f);
+            _currentPitch = Mathf.SmoothDamp(_currentPitch, targetDefaultPitch, ref _pitchVelocity, 0.35f);
+            _currentLookAhead = Mathf.SmoothDamp(_currentLookAhead, _lookAheadRatio, ref _lookAheadVelocity, 0.35f);
+
+            if (Mathf.Abs(_renderZoom - targetDefaultZoom) < 0.01f
+                && Mathf.Abs(_currentPitch - targetDefaultPitch) < 0.05f
+                && Mathf.Abs(_currentLookAhead - _lookAheadRatio) < 0.002f)
+            {
+                _renderZoom = targetDefaultZoom;
+                _currentPitch = targetDefaultPitch;
+                _currentLookAhead = _lookAheadRatio;
+                _zoomSmoothVelocity = 0f;
+                _pitchVelocity = 0f;
+                _lookAheadVelocity = 0f;
+                _isResetSmoothing = false;
+            }
+
+            if (Mathf.Abs(_renderZoom - _tileZoom) >= _tileZoomThreshold)
+            {
+                _tileZoom = Mathf.RoundToInt(_renderZoom);
+                RefreshTiles();
+            }
+
+            OnZoomChange.Invoke();
         }
+        else
+        {
+            float targetPitch = PitchForZoom(_renderZoom);
+            _currentPitch = Mathf.SmoothDamp(_currentPitch, targetPitch, ref _pitchVelocity, 0.12f);
+            _currentLookAhead = Mathf.SmoothDamp(_currentLookAhead, _lookAheadRatio, ref _lookAheadVelocity, 0.12f);
+        }
+
+        Vector3 groundPivot = ResolveFollowPivotWorld();
+        ApplyCameraTransform(groundPivot, DistanceForZoom(_renderZoom), _currentPitch, _currentYaw, _currentLookAhead);
+    }
+
+    Vector3 ResolveFollowPivotWorld()
+    {
+        if (!_isInitialized || _playerFollower == null || !_playerFollower.HasFix)
+            return _playerCharacter != null ? _playerCharacter.transform.position : Vector3.zero;
 
         Vector2d target = _playerFollower.DisplayMeters;
         if (!_hasCameraMeters)
@@ -167,19 +266,45 @@ public class MapCameraController : MonoBehaviour
         }
         _cameraMeters = new Vector2d(target.x + offset.x, target.y + offset.y);
 
-        SetCameraGroundPosition(_mapManager.GeoToWorldPosition(Conversions.MetersToLatLon(_cameraMeters), false));
+        return _mapManager.GeoToWorldPosition(Conversions.MetersToLatLon(_cameraMeters), false);
     }
 
-    // 값이 실제로 바뀔 때만 대입. transform에 쓰기만 해도 hasChanged가 켜져서
-    // QuadTreeTileProvider가 그 프레임에 타일 범위를 전부 다시 계산한다
-    void SetCameraGroundPosition(Vector3 ground)
+    void ApplyCameraFollowTransform()
     {
-        Vector3 current = _referenceCamera.transform.position;
-        float dx = ground.x - current.x;
-        float dz = ground.z - current.z;
-        if (dx * dx + dz * dz < 1e-8f) return;
+        Vector3 pivot = ResolveFollowPivotWorld();
+        ApplyCameraTransform(pivot, DistanceForZoom(_renderZoom), _currentPitch, _currentYaw, _currentLookAhead);
+    }
 
-        _referenceCamera.transform.position = new Vector3(ground.x, current.y, ground.z);
+    float DistanceForZoom(float zoom)
+    {
+        float referenceBase = _baseDistance > 0f ? _baseDistance : _baseHeight;
+        return referenceBase * Mathf.Pow(2f, _referenceZoom - zoom);
+    }
+
+    float PitchForZoom(float zoom)
+    {
+        float t = Mathf.InverseLerp(_maxZoom, _minZoom, Mathf.Clamp(zoom, _minZoom, _maxZoom));
+        return Mathf.Lerp(_closePitch, _farPitch, t);
+    }
+
+    // 값이 실제로 바뀔 때만 SetPositionAndRotation 호출.
+    // transform에 쓰기만 해도 hasChanged가 켜져서 QuadTreeTileProvider가 그 프레임에 타일 범위를 전부 다시 계산한다
+    void ApplyCameraTransform(Vector3 groundPivot, float distance, float pitchDeg, float yawDeg, float lookAheadRatio)
+    {
+        if (_referenceCamera == null) return;
+
+        Vector3 flatForward = Quaternion.Euler(0f, yawDeg, 0f) * Vector3.forward;
+        Vector3 focusPoint = new Vector3(groundPivot.x, 0f, groundPivot.z) + flatForward * (distance * lookAheadRatio);
+        Quaternion rot = Quaternion.Euler(pitchDeg, yawDeg, 0f);
+        Vector3 desiredPos = focusPoint - (rot * Vector3.forward) * distance;
+
+        Transform cam = _referenceCamera.transform;
+        if ((desiredPos - cam.position).sqrMagnitude > 1e-6f || Quaternion.Angle(rot, cam.rotation) > 0.03f)
+        {
+            cam.SetPositionAndRotation(desiredPos, rot);
+        }
+
+        _referenceCamera.farClipPlane = Mathf.Max(_defaultFarClip, distance * 4.5f, 1200f);
     }
 
     private void LateUpdate()
@@ -199,12 +324,14 @@ public class MapCameraController : MonoBehaviour
         }
     }
 
-    // 렌더 줌 변경. 맵 월드 스케일은 줌과 무관하게 고정이므로 카메라 높이만 바꾸고,
+    // 렌더 줌 변경. 맵 월드 스케일은 줌과 무관하게 고정이므로 카메라 거리/틸트만 바꾸고,
     // 타일 해상도(타일 줌)가 맞지 않게 됐을 때만 맵을 갱신한다
     public void SetRenderZoom(float zoom, bool clampToUserRange = true)
     {
+        _isResetSmoothing = false;
         _renderZoom = clampToUserRange ? Mathf.Clamp(zoom, _minZoom, _maxZoom) : zoom;
-        ApplyCameraHeight();
+        _currentPitch = PitchForZoom(_renderZoom);
+        ApplyCameraFollowTransform();
 
         if (Mathf.Abs(_renderZoom - _tileZoom) >= _tileZoomThreshold)
         {
@@ -227,21 +354,10 @@ public class MapCameraController : MonoBehaviour
         UpdateMap(_mapManager.CenterLatitudeLongitude, _tileZoom);
     }
 
-    // 타일 범위 계산(UpdateTileExtent)이 카메라 시야 기준이므로 카메라 높이가 확정된 뒤 호출해야 한다
+    // 타일 범위 계산(UpdateTileExtent)이 카메라 시야 기준이므로 카메라 위치/각도가 확정된 뒤 호출해야 한다
     void UpdateMap(Vector2d latLon, int tileZoom)
     {
         _mapManager.UpdateMap(latLon, tileZoom);
-    }
-
-    void ApplyCameraHeight()
-    {
-        float height = _baseHeight * Mathf.Pow(2f, _referenceZoom - _renderZoom);
-        Vector3 previousPosition = _referenceCamera.transform.position;
-        _referenceCamera.transform.position = new Vector3(previousPosition.x, height, previousPosition.z);
-
-        // 결산 연출처럼 크게 줌아웃할 때 맵이 far plane에 잘리지 않도록
-        if (_defaultFarClip > 0f)
-            _referenceCamera.farClipPlane = Mathf.Max(_defaultFarClip, height * 1.5f);
     }
 
     // 결산 연출: 여러 지점이 한 화면에 들어오도록 카메라 이동.
@@ -252,27 +368,33 @@ public class MapCameraController : MonoBehaviour
         SetFollowingPlayer(false);
         StopCameraResetRoutine();
         _isFlying = true;
-
-        Transform cam = _referenceCamera.transform;
+        _isResetSmoothing = false;
 
         // 맵 중심이 바뀌면 월드 좌표가 이동하므로 시작 시점을 위경도로 기억해둔다
-        Vector2d startGeo = _mapManager.WorldToGeoPosition(new Vector3(cam.position.x, 0f, cam.position.z));
-        float startZoom = _renderZoom;
+        Vector3 startFocus = GetCameraGroundFocus();
+        Vector2d startGeo = _mapManager.WorldToGeoPosition(startFocus);
 
-        // 월드 스케일은 줌/중심과 무관하게 고정이므로 지금 맵 기준으로 범위를 재도 된다
+        // 월드 스케일은 줌/중심과 무관하게 고정이므로 현재 카메라 yaw 기준으로 핀들의 화면 폭/깊이 투영 범위를 계산
         Vector3 centerWorld = _mapManager.GeoToWorldPosition(center, false);
+        Vector3 yawRight = Quaternion.Euler(0f, _currentYaw, 0f) * Vector3.right;
+        Vector3 yawForward = Quaternion.Euler(0f, _currentYaw, 0f) * Vector3.forward;
         float halfWidth = 0f;
         float halfDepth = 0f;
         foreach (Vector2d point in points)
         {
-            Vector3 p = _mapManager.GeoToWorldPosition(point, false);
-            halfWidth = Mathf.Max(halfWidth, Mathf.Abs(p.x - centerWorld.x));
-            halfDepth = Mathf.Max(halfDepth, Mathf.Abs(p.z - centerWorld.z));
+            Vector3 offset = _mapManager.GeoToWorldPosition(point, false) - centerWorld;
+            halfWidth = Mathf.Max(halfWidth, Mathf.Abs(Vector3.Dot(offset, yawRight)));
+            halfDepth = Mathf.Max(halfDepth, Mathf.Abs(Vector3.Dot(offset, yawForward)));
         }
 
-        float tanHalfFov = Mathf.Tan(_referenceCamera.fieldOfView * 0.5f * Mathf.Deg2Rad);
-        float requiredHeight = Mathf.Max(halfDepth, halfWidth / _referenceCamera.aspect) * padding / tanHalfFov;
-        float targetZoom = _referenceZoom - Mathf.Log(Mathf.Max(requiredHeight, 1f) / _baseHeight, 2f);
+        float halfFovRad = _referenceCamera.fieldOfView * 0.5f * Mathf.Deg2Rad;
+        float tanHalfFov = Mathf.Tan(halfFovRad);
+        float sinPitch = Mathf.Sin(_settlementPitch * Mathf.Deg2Rad);
+        float requiredVertical = halfDepth * sinPitch / Mathf.Max(tanHalfFov, 0.01f);
+        float requiredHorizontal = (halfWidth / Mathf.Max(_referenceCamera.aspect, 0.25f)) / Mathf.Max(tanHalfFov, 0.01f);
+        float requiredDistance = Mathf.Max(requiredVertical, requiredHorizontal) * Mathf.Max(padding, 1.45f);
+        float referenceBase = _baseDistance > 0f ? _baseDistance : _baseHeight;
+        float targetZoom = _referenceZoom - Mathf.Log(Mathf.Max(requiredDistance, 1f) / referenceBase, 2f);
         targetZoom = Mathf.Clamp(targetZoom, 2f, _maxZoom);
 
         // 맵을 핀 중심으로 재중심하고 타일 줌을 최종 값으로. 재중심으로 바뀐 월드 좌표에 맞춰 시작 위치 복원
@@ -280,11 +402,12 @@ public class MapCameraController : MonoBehaviour
         UpdateMap(center, _tileZoom);
 
         Vector3 targetWorld = _mapManager.GeoToWorldPosition(center, false);
-        Vector3 startWorld = _mapManager.GeoToWorldPosition(startGeo, false);
-        cam.position = new Vector3(startWorld.x, cam.position.y, startWorld.z);
+        Vector3 currentPivot = _mapManager.GeoToWorldPosition(startGeo, false);
 
         Vector3 velocity = Vector3.zero;
         float zoomVelocity = 0f;
+        float pitchVelocity = 0f;
+        float lookAheadVelocity = 0f;
         float elapsed = 0f;
         float maxDuration = smoothTime * 5f;
 
@@ -292,25 +415,27 @@ public class MapCameraController : MonoBehaviour
         {
             elapsed += Time.deltaTime;
 
-            Vector3 flat = new Vector3(cam.position.x, 0f, cam.position.z);
-            flat = Vector3.SmoothDamp(flat, new Vector3(targetWorld.x, 0f, targetWorld.z), ref velocity, smoothTime);
-            cam.position = new Vector3(flat.x, cam.position.y, flat.z);
-
+            currentPivot = Vector3.SmoothDamp(currentPivot, targetWorld, ref velocity, smoothTime);
             _renderZoom = Mathf.SmoothDamp(_renderZoom, targetZoom, ref zoomVelocity, smoothTime);
-            ApplyCameraHeight();
+            _currentPitch = Mathf.SmoothDamp(_currentPitch, _settlementPitch, ref pitchVelocity, smoothTime);
+            _currentLookAhead = Mathf.SmoothDamp(_currentLookAhead, 0f, ref lookAheadVelocity, smoothTime);
+
+            ApplyCameraTransform(currentPivot, DistanceForZoom(_renderZoom), _currentPitch, _currentYaw, _currentLookAhead);
             OnZoomChange.Invoke();
 
             // SmoothDamp의 꼬리는 눈에 띄지 않으므로 충분히 가까우면 종료
             bool arrived = Mathf.Abs(_renderZoom - targetZoom) < 0.02f
-                && (flat - new Vector3(targetWorld.x, 0f, targetWorld.z)).sqrMagnitude < 0.25f;
+                && Mathf.Abs(_currentPitch - _settlementPitch) < 0.1f
+                && (currentPivot - targetWorld).sqrMagnitude < 0.25f;
             if (arrived) break;
 
             yield return null;
         }
 
         _renderZoom = targetZoom;
-        cam.position = new Vector3(targetWorld.x, cam.position.y, targetWorld.z);
-        ApplyCameraHeight();
+        _currentPitch = _settlementPitch;
+        _currentLookAhead = 0f;
+        ApplyCameraTransform(targetWorld, DistanceForZoom(_renderZoom), _currentPitch, _currentYaw, _currentLookAhead);
         OnZoomChange.Invoke();
 
         _isFlying = false;
@@ -325,11 +450,16 @@ public class MapCameraController : MonoBehaviour
         }
     }
 
-
     void SetFollowingPlayer(bool isFollowing)
     {
         _isFollowingPlayer = isFollowing;
-        _debugReticle.SetActive(!isFollowing);
+        if (_debugReticle != null)
+        {
+            bool showDebugReticle = !isFollowing
+                && Mapbox.Examples.MapPOIManager.Instance != null
+                && Mapbox.Examples.MapPOIManager.Instance.PoiDebug;
+            _debugReticle.SetActive(showDebugReticle);
+        }
         OnFollowModeChanged.Invoke(isFollowing);
     }
 
@@ -340,43 +470,57 @@ public class MapCameraController : MonoBehaviour
 
     void HandleMouseAndKeyBoard()
     {
-        // zoom
-        float scrollDelta = 0.0f;
-        scrollDelta = Input.GetAxis("Mouse ScrollWheel");
+        float scrollDelta = Input.GetAxis("Mouse ScrollWheel");
         ZoomMapUsingTouchOrMouse(scrollDelta);
 
-        //pan keyboard
         float xMove = Input.GetAxis("Horizontal");
+        if (!Mathf.Approximately(xMove, 0f))
+            _targetYaw += xMove * 90f * Time.deltaTime;
+
         float zMove = Input.GetAxis("Vertical");
+        if (!Mathf.Approximately(zMove, 0f))
+            SetRenderZoom(_renderZoom + zMove * 1.5f * Time.deltaTime);
 
-        PanMapUsingKeyBoard(xMove, zMove);
-
-        //pan mouse
-        PanMapUsingTouchOrMouse();
+        if (Input.GetMouseButtonDown(0) && (EventSystem.current == null || !EventSystem.current.IsPointerOverGameObject()))
+        {
+            _shouldDrag = true;
+            _mousePositionPrevious = Input.mousePosition;
+        }
+        else if (Input.GetMouseButton(0) && _shouldDrag)
+        {
+            float dx = Input.mousePosition.x - _mousePositionPrevious.x;
+            if (!Mathf.Approximately(dx, 0f))
+                _targetYaw += (dx / Mathf.Max(Screen.width, 1f)) * _orbitDegreesPerScreenWidth;
+            _mousePositionPrevious = Input.mousePosition;
+        }
+        else
+        {
+            _shouldDrag = false;
+        }
     }
 
     void HandleTouch()
     {
         float zoomFactor = 0.0f;
-        //pinch to zoom.
         switch (Input.touchCount)
         {
             case 1:
                 {
-                    PanMapUsingTouchOrMouse();
+                    Touch touch = Input.GetTouch(0);
+                    if (touch.phase == TouchPhase.Moved)
+                    {
+                        _targetYaw += (touch.deltaPosition.x / Mathf.Max(Screen.width, 1f)) * _orbitDegreesPerScreenWidth;
+                    }
                 }
                 break;
             case 2:
                 {
-                    // Store both touches.
                     Touch touchZero = Input.GetTouch(0);
                     Touch touchOne = Input.GetTouch(1);
 
-                    // Find the position in the previous frame of each touch.
                     Vector2 touchZeroPrevPos = touchZero.position - touchZero.deltaPosition;
                     Vector2 touchOnePrevPos = touchOne.position - touchOne.deltaPosition;
 
-                    // Find the magnitude of the vector (the distance) between the touches in each frame.
                     float prevTouchDeltaMag = (touchZeroPrevPos - touchOnePrevPos).magnitude;
                     float touchDeltaMag = (touchZero.position - touchOne.position).magnitude;
 
@@ -400,40 +544,14 @@ public class MapCameraController : MonoBehaviour
         SetRenderZoom(_renderZoom + zoomFactor * _zoomSpeed);
     }
 
-    void PanMapUsingKeyBoard(float xMove, float zMove)
-    {
-        if (Math.Abs(xMove) > 0.0f || Math.Abs(zMove) > 0.0f)
-        {
-            // Get the number of degrees in a tile at the current zoom level.
-            // Divide it by the tile width in pixels ( 256 in our case)
-            // to get degrees represented by each pixel.
-            // Keyboard offset is in pixels, therefore multiply the factor with the offset to move the center.
-            float factor = _panSpeed * (Conversions.GetTileScaleInDegrees((float)_mapManager.CenterLatitudeLongitude.x, _mapManager.AbsoluteZoom));
-
-            var latitudeLongitude = new Vector2d(_mapManager.CenterLatitudeLongitude.x + zMove * factor * 2.0f, _mapManager.CenterLatitudeLongitude.y + xMove * factor * 4.0f);
-
-            UpdateMap(latitudeLongitude, _tileZoom);
-        }
-    }
-
-    void PanMapUsingTouchOrMouse()
-    {
-        if (_useDegreeMethod)
-        {
-            UseDegreeConversion();
-        }
-        else
-        {
-            UseMeterConversion();
-        }
-    }
-
     public void SetCameraPosition(Vector3 cameraPoint)
     {
         SetFollowingPlayer(false);
         StopCameraResetRoutine();
+        _isResetSmoothing = false;
 
-        _referenceCamera.transform.position = new Vector3(cameraPoint.x, _referenceCamera.transform.position.y, cameraPoint.z);
+        if (_referenceCamera != null)
+            _referenceCamera.transform.position = new Vector3(cameraPoint.x, _referenceCamera.transform.position.y, cameraPoint.z);
     }
 
     public void ResetCameraPosition()
@@ -441,13 +559,26 @@ public class MapCameraController : MonoBehaviour
         _isFlying = false;
         SetFollowingPlayer(true);
 
-        _renderZoom = Mathf.Clamp(_defaultZoom, _minZoom, _maxZoom);
-        _tileZoom = Mathf.RoundToInt(_renderZoom);
-        ApplyCameraHeight();
-        OnZoomChange.Invoke();
+        if (!_isInitialized)
+        {
+            _renderZoom = Mathf.Clamp(_defaultZoom, _minZoom, _maxZoom);
+            _tileZoom = Mathf.RoundToInt(_renderZoom);
+            _currentPitch = PitchForZoom(_renderZoom);
+            _currentLookAhead = _lookAheadRatio;
+            ApplyCameraFollowTransform();
+            return;
+        }
 
-        // 맵 재중심 전에 현재 카메라 위치를 기억 → 플레이어 쪽으로 부드럽게 복귀
+        // 맵 재중심 전에 현재 카메라가 바라보는 지면 좌표를 기억 → 플레이어 쪽으로 부드럽게 복귀
         CaptureCameraForGlide();
+
+        _isResetSmoothing = true;
+        _zoomSmoothVelocity = 0f;
+        _pitchVelocity = 0f;
+        _lookAheadVelocity = 0f;
+
+        float targetDefaultZoom = Mathf.Clamp(_defaultZoom, _minZoom, _maxZoom);
+        _tileZoom = Mathf.RoundToInt(targetDefaultZoom);
 
         if (_playerFollower != null && _playerFollower.HasFix)
         {
@@ -463,166 +594,36 @@ public class MapCameraController : MonoBehaviour
         }
     }
 
+    Vector3 GetCameraGroundFocus()
+    {
+        if (_referenceCamera == null)
+            return Vector3.zero;
+
+        Ray centerRay = _referenceCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f));
+        if (_groundPlane.Raycast(centerRay, out float hitDist) && hitDist > 0f && hitDist < 5000f)
+            return centerRay.GetPoint(hitDist);
+
+        Vector3 camPos = _referenceCamera.transform.position;
+        return new Vector3(camPos.x, 0f, camPos.z);
+    }
+
     void CaptureCameraForGlide()
     {
         _hasCameraMeters = false;
         _cameraFollowVelocity = Vector2.zero;
 
-        if (!_isInitialized || _playerFollower == null || !_playerFollower.HasFix) return;
+        if (!_isInitialized || _playerFollower == null || !_playerFollower.HasFix || _referenceCamera == null) return;
 
-        Vector3 camPos = _referenceCamera.transform.position;
-        Vector3 playerPos = _playerCharacter.transform.position;
-        float dx = camPos.x - playerPos.x;
-        float dz = camPos.z - playerPos.z;
+        Vector3 groundFocus = GetCameraGroundFocus();
+        Vector3 playerPos = _playerCharacter != null ? _playerCharacter.transform.position : Vector3.zero;
+        float dx = groundFocus.x - playerPos.x;
+        float dz = groundFocus.z - playerPos.z;
 
         // 화면 밖만큼 멀면 지나가는 경로의 타일을 전부 로드하게 되므로 그냥 즉시 이동
-        float visibleHalfExtent = camPos.y * Mathf.Tan(_referenceCamera.fieldOfView * 0.5f * Mathf.Deg2Rad);
+        float visibleHalfExtent = DistanceForZoom(_renderZoom) * Mathf.Tan(_referenceCamera.fieldOfView * 0.5f * Mathf.Deg2Rad) * 1.5f;
         if (dx * dx + dz * dz > visibleHalfExtent * visibleHalfExtent) return;
 
-        _cameraMeters = Conversions.LatLonToMeters(_mapManager.WorldToGeoPosition(new Vector3(camPos.x, 0f, camPos.z)));
+        _cameraMeters = Conversions.LatLonToMeters(_mapManager.WorldToGeoPosition(groundFocus));
         _hasCameraMeters = true;
-    }
-
-    IEnumerator ResetCameraCoroutine(float time)
-    {
-        yield return new WaitForSeconds(time);
-
-        ResetCameraPosition();
-    }
-
-    void UseMeterConversion()
-    {
-        if (Input.GetMouseButtonUp(1))
-        {
-            var mousePosScreen = Input.mousePosition;
-            //assign distance of camera to ground plane to z, otherwise ScreenToWorldPoint() will always return the position of the camera
-            //http://answers.unity3d.com/answers/599100/view.html
-            mousePosScreen.z = _referenceCamera.transform.localPosition.y;
-            var pos = _referenceCamera.ScreenToWorldPoint(mousePosScreen);
-
-            var latlongDelta = _mapManager.WorldToGeoPosition(pos);
-            Debug.Log("Latitude: " + latlongDelta.x + " Longitude: " + latlongDelta.y);
-        }
-
-        if (Input.GetMouseButton(0) && !EventSystem.current.IsPointerOverGameObject())
-        {
-            SetFollowingPlayer(false);
-
-            StopCameraResetRoutine();
-            _cameraResetRoutine = StartCoroutine(ResetCameraCoroutine(5));
-
-            var mousePosScreen = Input.mousePosition;
-            //assign distance of camera to ground plane to z, otherwise ScreenToWorldPoint() will always return the position of the camera
-            //http://answers.unity3d.com/answers/599100/view.html
-            mousePosScreen.z = _referenceCamera.transform.localPosition.y;
-            _mousePosition = _referenceCamera.ScreenToWorldPoint(mousePosScreen);
-
-            if (_shouldDrag == false)
-            {
-                _shouldDrag = true;
-                _origin = _referenceCamera.ScreenToWorldPoint(mousePosScreen);
-            }
-        }
-        else
-        {
-            _shouldDrag = false;
-        }
-
-        if (_shouldDrag == true)
-        {
-            var changeFromPreviousPosition = _mousePositionPrevious - _mousePosition;
-            if (Mathf.Abs(changeFromPreviousPosition.x) > 0.0f || Mathf.Abs(changeFromPreviousPosition.y) > 0.0f)
-            {
-                _mousePositionPrevious = _mousePosition;
-                var offset = _origin - _mousePosition;
-
-                if (Mathf.Abs(offset.x) > 0.0f || Mathf.Abs(offset.z) > 0.0f)
-                {
-                    if (null != _mapManager)
-                    {
-                        float factor = _panSpeed;
-
-                        var latlongDelta = Conversions.MetersToLatLon(new Vector2d(offset.x * factor, offset.z * factor));
-                        var newLatLong = _mapManager.CenterLatitudeLongitude + latlongDelta;
-
-                        UpdateMap(newLatLong, _tileZoom);
-                    }
-                }
-                _origin = _mousePosition;
-            }
-            else
-            {
-                if (EventSystem.current.IsPointerOverGameObject())
-                {
-                    return;
-                }
-                _mousePositionPrevious = _mousePosition;
-                _origin = _mousePosition;
-            }
-        }
-    }
-
-    void UseDegreeConversion()
-    {
-        if (Input.GetMouseButton(0) && !EventSystem.current.IsPointerOverGameObject())
-        {
-            var mousePosScreen = Input.mousePosition;
-            //assign distance of camera to ground plane to z, otherwise ScreenToWorldPoint() will always return the position of the camera
-            //http://answers.unity3d.com/answers/599100/view.html
-            mousePosScreen.z = _referenceCamera.transform.localPosition.y;
-            _mousePosition = _referenceCamera.ScreenToWorldPoint(mousePosScreen);
-
-            if (_shouldDrag == false)
-            {
-                _shouldDrag = true;
-                _origin = _referenceCamera.ScreenToWorldPoint(mousePosScreen);
-            }
-        }
-        else
-        {
-            _shouldDrag = false;
-        }
-
-        if (_shouldDrag == true)
-        {
-            var changeFromPreviousPosition = _mousePositionPrevious - _mousePosition;
-            if (Mathf.Abs(changeFromPreviousPosition.x) > 0.0f || Mathf.Abs(changeFromPreviousPosition.y) > 0.0f)
-            {
-                _mousePositionPrevious = _mousePosition;
-                var offset = _origin - _mousePosition;
-
-                if (Mathf.Abs(offset.x) > 0.0f || Mathf.Abs(offset.z) > 0.0f)
-                {
-                    if (null != _mapManager)
-                    {
-                        // Get the number of degrees in a tile at the current zoom level.
-                        // Divide it by the tile width in pixels ( 256 in our case)
-                        // to get degrees represented by each pixel.
-                        // Mouse offset is in pixels, therefore multiply the factor with the offset to move the center.
-                        float factor = _panSpeed * Conversions.GetTileScaleInDegrees((float)_mapManager.CenterLatitudeLongitude.x, _mapManager.AbsoluteZoom) / _mapManager.UnityTileSize;
-
-                        var latitudeLongitude = new Vector2d(_mapManager.CenterLatitudeLongitude.x + offset.z * factor, _mapManager.CenterLatitudeLongitude.y + offset.x * factor);
-                        UpdateMap(latitudeLongitude, _tileZoom);
-                    }
-                }
-                _origin = _mousePosition;
-            }
-            else
-            {
-                if (EventSystem.current.IsPointerOverGameObject())
-                {
-                    return;
-                }
-                _mousePositionPrevious = _mousePosition;
-                _origin = _mousePosition;
-            }
-        }
-    }
-
-    private Vector3 getGroundPlaneHitPoint(Ray ray)
-    {
-        float distance;
-        if (!_groundPlane.Raycast(ray, out distance)) { return Vector3.zero; }
-        return ray.GetPoint(distance);
     }
 }

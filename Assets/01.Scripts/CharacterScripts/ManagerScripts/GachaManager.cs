@@ -1,3 +1,4 @@
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
@@ -92,5 +93,24 @@ public class GachaManager : MonoBehaviour
 
         return result;
 
+    }
+
+    public CharacterSO FindNextLevelSO(CharacterSO current)
+    {
+        if (current == null || AllCharacterList == null || current.Level >= BabinikuGPS.Core.CharacterPromotionLogic.MaxLevel)
+            return null;
+
+        int targetLevel = current.Level + 1;
+        string targetBaseName = BabinikuGPS.Core.CharacterPromotionLogic.NormalizeCharacterBaseName(current.CharacterName);
+        if (string.IsNullOrEmpty(targetBaseName))
+            return null;
+
+        return AllCharacterList.FirstOrDefault(x =>
+            x != null &&
+            x.Level == targetLevel &&
+            string.Equals(
+                BabinikuGPS.Core.CharacterPromotionLogic.NormalizeCharacterBaseName(x.CharacterName),
+                targetBaseName,
+                StringComparison.OrdinalIgnoreCase));
     }
 }

@@ -92,6 +92,13 @@ public class MapCameraController : MonoBehaviour
 
     public float Zoom => _renderZoom;
 
+    // M7 zoom performance: tile zoom is switched centrally so it can be debounced, timed and held over
+    public int TileZoom => _tileZoom;
+    public float SecondsSinceZoomInput => Time.unscaledTime - _lastZoomInputTime;
+    public event System.Action<int, int> TileZoomSwitching; // raised just before the map is rebuilt (timing starts here)
+    public event System.Action<int, int> TileZoomSwitched;
+    float _lastZoomInputTime = -10f;
+
     // M7: world-scale overlays scale with how far the camera is from the ground
     public float CameraDistance => DistanceForZoom(_renderZoom);
     public float ReferenceDistance => DistanceForZoom(_defaultZoom);
@@ -128,6 +135,17 @@ public class MapCameraController : MonoBehaviour
 
         if (_mapManager != null && _mapManager.GetComponent<MapStyleController>() == null)
             _mapManager.gameObject.AddComponent<MapStyleController>();
+
+        // M7 zoom performance helpers live on the map object
+        if (_mapManager != null)
+        {
+            if (_mapManager.GetComponent<MapTileHoldManager>() == null)
+                _mapManager.gameObject.AddComponent<MapTileHoldManager>();
+            if (_mapManager.GetComponent<TilePrefetcher>() == null)
+                _mapManager.gameObject.AddComponent<TilePrefetcher>();
+            if (ZoomTimingProbe.Enabled && _mapManager.GetComponent<ZoomTimingProbe>() == null)
+                _mapManager.gameObject.AddComponent<ZoomTimingProbe>();
+        }
     }
 
     void Start()
@@ -180,6 +198,34 @@ public class MapCameraController : MonoBehaviour
 
         if (_isFollowingPlayer && !_isFlying)
             FollowPlayer();
+
+        // M7: tile zoom switches during a pinch wait for a pause (or a 2+ level drift), so a fast pinch rebuilds once
+        if (_isInitialized && !_isFlying && !_isResetSmoothing && MapZoomTuning.Debounce &&
+            TileZoomPolicy.ShouldSwitch(_renderZoom, _tileZoom, Time.unscaledTime - _lastZoomInputTime))
+        {
+            SwitchTileZoom(TileZoomPolicy.TargetTileZoom(_renderZoom));
+        }
+    }
+
+    // The one place the map's tile zoom changes (everything is dropped and rebuilt at the new level).
+    void SwitchTileZoom(int newTileZoom)
+    {
+        if (newTileZoom == _tileZoom)
+            return;
+
+        int previous = _tileZoom;
+
+        // 새 타일이 도착할 때까지 지금 타일을 잔상으로 남겨둔다 (raster only; vector tiles use the hold-over below)
+        if (MapTileTransition.Instance != null)
+            MapTileTransition.Instance.CaptureGhosts();
+
+        _tileZoom = newTileZoom;
+        if (MapZoomTuning.HoldOldTiles && TileZoomPolicy.ShouldHoldOldTiles(previous, newTileZoom))
+            _mapManager.HoldOldTilesOnNextChange = true;
+
+        TileZoomSwitching?.Invoke(previous, newTileZoom);
+        RefreshTiles();
+        TileZoomSwitched?.Invoke(previous, newTileZoom);
     }
 
     void UpdateUIDragFlag()
@@ -235,8 +281,7 @@ public class MapCameraController : MonoBehaviour
 
             if (Mathf.Abs(_renderZoom - _tileZoom) >= _tileZoomThreshold)
             {
-                _tileZoom = Mathf.RoundToInt(_renderZoom);
-                RefreshTiles();
+                SwitchTileZoom(Mathf.RoundToInt(_renderZoom));
             }
 
             OnZoomChange.Invoke();
@@ -362,14 +407,11 @@ public class MapCameraController : MonoBehaviour
         _currentPitch = PitchForZoom(_renderZoom);
         ApplyCameraFollowTransform();
 
-        if (Mathf.Abs(_renderZoom - _tileZoom) >= _tileZoomThreshold)
+        _lastZoomInputTime = Time.unscaledTime;
+        if (!MapZoomTuning.Debounce && Mathf.Abs(_renderZoom - _tileZoom) >= _tileZoomThreshold)
         {
-            // 새 타일이 도착할 때까지 지금 타일을 잔상으로 남겨둔다
-            if (MapTileTransition.Instance != null)
-                MapTileTransition.Instance.CaptureGhosts();
-
-            _tileZoom = Mathf.RoundToInt(_renderZoom);
-            RefreshTiles();
+            // old behaviour (debounce off): switch the moment the threshold is crossed
+            SwitchTileZoom(Mathf.RoundToInt(_renderZoom));
         }
 
         OnZoomChange.Invoke();

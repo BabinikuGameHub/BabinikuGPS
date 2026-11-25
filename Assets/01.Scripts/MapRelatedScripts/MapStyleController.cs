@@ -263,7 +263,11 @@ public class MapStyleController : MonoBehaviour
         {
             VectorSubLayerProperties sub = subLayers[i];
             string name = sub.coreOptions.sublayerName;
-            sub.coreOptions.isActive = MapLayerLod.IsActive(name, tileZoom);
+
+            // Only write what actually changes (these are plain fields, so this is bookkeeping, not an event trigger)
+            bool active = MapLayerLod.IsActive(name, tileZoom);
+            if (sub.coreOptions.isActive != active)
+                sub.coreOptions.isActive = active;
 
             if (sub.coreOptions.geometryType == VectorPrimitiveType.Line)
             {
@@ -273,7 +277,10 @@ public class MapStyleController : MonoBehaviour
                     baseWidth = sub.lineGeometryOptions.Width;
                     _baseLineWidths[name] = baseWidth;
                 }
-                sub.lineGeometryOptions.Width = baseWidth * widthScale;
+
+                float width = baseWidth * widthScale;
+                if (!Mathf.Approximately(sub.lineGeometryOptions.Width, width))
+                    sub.lineGeometryOptions.Width = width;
             }
         }
 

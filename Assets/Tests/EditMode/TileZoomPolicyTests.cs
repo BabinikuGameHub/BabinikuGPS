@@ -115,13 +115,13 @@ namespace BabinikuGPS.Tests.EditMode
         public void FrameBudget_YieldsOnceTheBudgetIsSpent()
         {
             Assert.IsFalse(FrameBudget.ShouldYield(0.0, FrameBudget.DefaultMilliseconds));
-            Assert.IsFalse(FrameBudget.ShouldYield(5.9, FrameBudget.DefaultMilliseconds));
-            Assert.IsTrue(FrameBudget.ShouldYield(6.0, FrameBudget.DefaultMilliseconds));
+            Assert.IsFalse(FrameBudget.ShouldYield(FrameBudget.DefaultMilliseconds - 0.1, FrameBudget.DefaultMilliseconds));
+            Assert.IsTrue(FrameBudget.ShouldYield(FrameBudget.DefaultMilliseconds, FrameBudget.DefaultMilliseconds));
             Assert.IsTrue(FrameBudget.ShouldYield(20.0, FrameBudget.DefaultMilliseconds));
         }
 
         [Test]
-        public void FrameBudget_DefaultIsAboutSixMilliseconds()
+        public void FrameBudget_DefaultIsAFewMilliseconds()
         {
             Assert.That(FrameBudget.DefaultMilliseconds, Is.InRange(4.0, 8.0));
         }

@@ -66,7 +66,7 @@ namespace BabinikuGPS.Core
     /// <summary>Per-frame time budget for building map meshes (replaces "N entities per coroutine").</summary>
     public static class FrameBudget
     {
-        public const double DefaultMilliseconds = 6.0;
+        public const double DefaultMilliseconds = 8.0;
 
         public static bool ShouldYield(double elapsedMillisecondsThisFrame, double budgetMilliseconds)
         {

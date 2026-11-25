@@ -47,6 +47,11 @@ namespace Mapbox.Unity.MeshGeneration.Factories
 			}
 		}
 
+		/// <summary>BabinikuGPS: raised when a tile's vector data arrives (cache or network), before meshes are built.</summary>
+		public static event Action<UnityTile> TileDataReceived;
+		/// <summary>BabinikuGPS: number of vector data requests issued (diagnostics).</summary>
+		public static int DataRequestCount;
+
 		public VectorLayerProperties Properties
 		{
 			get
@@ -199,6 +204,7 @@ namespace Mapbox.Unity.MeshGeneration.Factories
 			}
 			tile.VectorDataState = TilePropertyState.Loading;
 			_tilesWaitingResponse.Add(tile);
+			DataRequestCount++; // BabinikuGPS: diagnostics (zoom timing probe)
 			VectorDataFetcherParameters parameters = new VectorDataFetcherParameters()
 			{
 				canonicalTileId = tile.CanonicalTileId,
@@ -324,6 +330,8 @@ namespace Mapbox.Unity.MeshGeneration.Factories
 		{
 			if (tile != null)
 			{
+				// BabinikuGPS: expose arrival of tile data so zoom timing can split network/cache wait from mesh building
+				TileDataReceived?.Invoke(tile);
 				_tilesWaitingResponse.Remove(tile);
 				if (tile.VectorDataState != TilePropertyState.Unregistered)
 				{

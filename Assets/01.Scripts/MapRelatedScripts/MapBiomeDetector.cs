@@ -148,8 +148,12 @@ namespace Mapbox.Examples
             bool hitNature = false;
             bool hitUrban = false;
 
-            foreach (UnityTile tile in _map.MapVisualizer.ActiveTiles.Values)
+            foreach (var tileEntry in _map.MapVisualizer.ActiveTiles)
             {
+                if (_map.IsTileHeld(tileEntry.Key))
+                    continue; // old-zoom tile held on screen during a zoom switch
+
+                UnityTile tile = tileEntry.Value;
                 if (tile == null ||
                     tile.VectorDataState != TilePropertyState.Loaded ||
                     tile.VectorData == null ||

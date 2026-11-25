@@ -90,6 +90,9 @@ namespace Mapbox.Examples
         /// <summary>Diagnostics: candidates per kind after the last tile scan, and labels currently wanted.</summary>
         public int CandidateCount => _candidates.Count;
         public int ActiveLabelCount { get; private set; }
+        /// <summary>Diagnostics: duration of the last candidate rebuild and declutter pass, in milliseconds.</summary>
+        public float LastRebuildMs { get; private set; }
+        public float LastDeclutterMs { get; private set; }
         public readonly Dictionary<MapLabelKind, int> CandidatesByKind = new Dictionary<MapLabelKind, int>();
 
         public void Initialize(AbstractMap map)
@@ -179,7 +182,9 @@ namespace Mapbox.Examples
             if (Time.unscaledTime >= _nextDeclutter)
             {
                 _nextDeclutter = Time.unscaledTime + DeclutterSeconds;
+                long d0 = System.Diagnostics.Stopwatch.GetTimestamp();
                 Declutter(cam, zoom);
+                LastDeclutterMs = (System.Diagnostics.Stopwatch.GetTimestamp() - d0) * 1000f / System.Diagnostics.Stopwatch.Frequency;
             }
 
             AnimateSlots(cam);
@@ -220,6 +225,13 @@ namespace Mapbox.Examples
 
         private void RebuildCandidates()
         {
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            RebuildCandidatesCore();
+            LastRebuildMs = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000f / System.Diagnostics.Stopwatch.Frequency;
+        }
+
+        private void RebuildCandidatesCore()
+        {
             _candidatesDirty = false;
             _candidates.Clear();
             _seen.Clear();
@@ -227,8 +239,12 @@ namespace Mapbox.Examples
             if (_map.MapVisualizer == null || _map.MapVisualizer.ActiveTiles == null)
                 return;
 
-            foreach (UnityTile tile in _map.MapVisualizer.ActiveTiles.Values)
+            foreach (var tileEntry in _map.MapVisualizer.ActiveTiles)
             {
+                if (_map.IsTileHeld(tileEntry.Key))
+                    continue; // old-zoom tile held on screen during a zoom switch
+
+                UnityTile tile = tileEntry.Value;
                 if (tile == null ||
                     tile.VectorDataState != TilePropertyState.Loaded ||
                     tile.VectorData == null ||

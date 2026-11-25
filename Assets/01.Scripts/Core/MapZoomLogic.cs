@@ -1,0 +1,138 @@
+using System;
+
+namespace BabinikuGPS.Core
+{
+    /// <summary>
+    /// Pure zoom-to-camera rules for the world-scale map (M7): zoom range, zoom step size, pitch curve,
+    /// orbit lock, detail visibility and marker scaling. MapCameraController is a thin adapter over this.
+    /// </summary>
+    public static class MapZoomLogic
+    {
+        public const float MinZoom = 2f;
+        public const float MaxZoom = 18.5f;
+
+        /// <summary>Pitch used when looking straight-ish down at world scale (spec: ~85-90 degrees).</summary>
+        public const float TopDownPitch = 88f;
+
+        /// <summary>Zoom where the city tilt (closePitch..farPitch) ends and the blend to top-down starts.</summary>
+        public const float CityTiltEndZoom = 13f;
+
+        /// <summary>Zoom where the camera is fully top-down.</summary>
+        public const float TopDownZoom = 8f;
+
+        /// <summary>Below this zoom the orbit is locked north-up; it is fully free from OrbitFreeZoom.</summary>
+        public const float OrbitLockZoom = 10f;
+        public const float OrbitFreeZoom = 12f;
+
+        /// <summary>Street/city detail (beacons, radar, character marker) is shown from this zoom.</summary>
+        public const float CityDetailZoom = 13f;
+
+        private const float FullStepAboveZoom = 14f;
+        private const float MaxStepMultiplier = 3f;
+
+        public static float ClampZoom(float zoom)
+        {
+            if (float.IsNaN(zoom))
+                return MaxZoom;
+            return Math.Max(MinZoom, Math.Min(MaxZoom, zoom));
+        }
+
+        /// <summary>Multiplier for pinch/scroll zoom deltas: 1 at city level, up to 3 at world scale.</summary>
+        public static float ZoomStepMultiplier(float zoom)
+        {
+            float z = Math.Max(MinZoom, Math.Min(FullStepAboveZoom, zoom));
+            float t = (FullStepAboveZoom - z) / (FullStepAboveZoom - MinZoom);
+            return 1f + t * (MaxStepMultiplier - 1f);
+        }
+
+        public static float PitchForZoom(float zoom, float closePitch = 42f, float farPitch = 62f)
+        {
+            float z = ClampZoom(zoom);
+            if (z >= CityTiltEndZoom)
+            {
+                float t = InverseLerp(MaxZoom, CityTiltEndZoom, z);
+                return Lerp(closePitch, farPitch, t);
+            }
+
+            if (z <= TopDownZoom)
+                return TopDownPitch;
+
+            float blend = InverseLerp(CityTiltEndZoom, TopDownZoom, z);
+            return Lerp(farPitch, TopDownPitch, SmoothStep(blend));
+        }
+
+        /// <summary>0 = orbit locked (north-up), 1 = free orbit.</summary>
+        public static float OrbitFactor(float zoom)
+        {
+            return SmoothStep(InverseLerp(OrbitLockZoom, OrbitFreeZoom, zoom));
+        }
+
+        public static bool IsOrbitAllowed(float zoom)
+        {
+            return zoom >= (OrbitLockZoom + OrbitFreeZoom) * 0.5f;
+        }
+
+        /// <summary>
+        /// The yaw to render: the player's chosen yaw (wrapped to -180..180 so 350 means 10 degrees west)
+        /// scaled toward 0 (north-up) as the camera zooms out.
+        /// </summary>
+        public static float EffectiveYaw(float userYawDegrees, float zoom)
+        {
+            return WrapDegrees(userYawDegrees) * OrbitFactor(zoom);
+        }
+
+        public static bool ShowCityDetail(float zoom)
+        {
+            return zoom >= CityDetailZoom;
+        }
+
+        /// <summary>Below city level the player is drawn as a dot instead of the chibi sprite.</summary>
+        public static bool ShowPlayerAsCharacter(float zoom)
+        {
+            return zoom >= CityDetailZoom;
+        }
+
+        /// <summary>
+        /// Scale factor that keeps a marker the same size on screen once the camera is farther than the
+        /// reference distance. Closer than that, markers keep their natural world size.
+        /// </summary>
+        public static float MarkerScale(float cameraDistance, float referenceDistance)
+        {
+            if (referenceDistance <= 0f || cameraDistance <= referenceDistance)
+                return 1f;
+            return cameraDistance / referenceDistance;
+        }
+
+        /// <summary>Near plane that grows with camera distance so the depth buffer still works at world scale.</summary>
+        public static float NearClipForDistance(float cameraDistance)
+        {
+            return Math.Max(0.3f, cameraDistance * 0.002f);
+        }
+
+        public static float WrapDegrees(float degrees)
+        {
+            float d = degrees % 360f;
+            if (d > 180f) d -= 360f;
+            else if (d < -180f) d += 360f;
+            return d;
+        }
+
+        private static float InverseLerp(float a, float b, float v)
+        {
+            if (Math.Abs(b - a) < 1e-6f)
+                return 0f;
+            float t = (v - a) / (b - a);
+            return Math.Max(0f, Math.Min(1f, t));
+        }
+
+        private static float Lerp(float a, float b, float t)
+        {
+            return a + (b - a) * t;
+        }
+
+        private static float SmoothStep(float t)
+        {
+            return t * t * (3f - 2f * t);
+        }
+    }
+}

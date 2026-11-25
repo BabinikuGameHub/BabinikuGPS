@@ -5,71 +5,29 @@ using UnityEngine.TextCore.LowLevel;
 using UnityEngine.UI;
 
 /// <summary>
-/// Runtime UI builders backed by a dynamic multi-atlas TMP font generated from DNFBitBitOTF,
-/// avoiding single-atlas glyph exhaustion (~214 glyphs on the serialized 1024x1024@90pt asset)
-/// without mutating committed asset files.
+/// Runtime UI builders. All text in the game (scene, prefabs, runtime UI, map labels) uses ONE font asset:
+/// "Fonts/DNFBitBitOTF SDF" in Resources, a pre-baked multi-atlas SDF font (ASCII + the 2,350 KS X 1001 Hangul, 2048x2048
+/// atlases, padding 6) that stays Dynamic so rare characters are still added at runtime. It is rebuilt by
+/// BabinikuGPS/Fonts/Rebuild Korean Font Atlas. GetKoreanFont() is the single entry point.
 /// </summary>
 public static class UiStyleHelper
 {
-    private static TMP_FontAsset _cachedSourceAsset;
-    private static TMP_FontAsset _runtimeMultiAtlasFont;
+    public const string KoreanFontResourcePath = "Fonts/DNFBitBitOTF SDF";
+
+    private static TMP_FontAsset _koreanFont;
     private static Sprite _cachedRoundedSprite;
 
     public static TMP_FontAsset GetKoreanFont()
     {
-        if (_runtimeMultiAtlasFont != null)
-            return _runtimeMultiAtlasFont;
+        if (_koreanFont != null)
+            return _koreanFont;
 
-        if (_cachedSourceAsset == null)
-        {
-            TMP_FontAsset[] loadedFonts = Resources.FindObjectsOfTypeAll<TMP_FontAsset>();
-            for (int i = 0; i < loadedFonts.Length; i++)
-            {
-                TMP_FontAsset candidate = loadedFonts[i];
-                if (candidate != null && candidate.name.Contains("DNFBitBit") && candidate.sourceFontFile != null)
-                {
-                    _cachedSourceAsset = candidate;
-                    break;
-                }
-            }
+        // Resources.Load works in builds regardless of which scenes/objects are loaded yet.
+        _koreanFont = Resources.Load<TMP_FontAsset>(KoreanFontResourcePath);
+        if (_koreanFont != null)
+            return _koreanFont;
 
-            if (_cachedSourceAsset == null)
-            {
-                TextMeshProUGUI[] sceneTexts = Object.FindObjectsOfType<TextMeshProUGUI>(true);
-                for (int i = 0; i < sceneTexts.Length; i++)
-                {
-                    TMP_FontAsset candidate = sceneTexts[i].font;
-                    if (candidate != null && candidate.name.Contains("DNFBitBit") && candidate.sourceFontFile != null)
-                    {
-                        _cachedSourceAsset = candidate;
-                        break;
-                    }
-                }
-            }
-        }
-
-        if (_cachedSourceAsset != null && _cachedSourceAsset.sourceFontFile != null)
-        {
-            _runtimeMultiAtlasFont = TMP_FontAsset.CreateFontAsset(
-                _cachedSourceAsset.sourceFontFile,
-                48,
-                4,
-                GlyphRenderMode.SDFAA,
-                1024,
-                1024,
-                AtlasPopulationMode.Dynamic,
-                true);
-
-            if (_runtimeMultiAtlasFont != null)
-            {
-                _runtimeMultiAtlasFont.name = "DNFBitBit_RuntimeMultiAtlas";
-                _runtimeMultiAtlasFont.hideFlags = HideFlags.HideAndDontSave;
-                return _runtimeMultiAtlasFont;
-            }
-
-            return _cachedSourceAsset;
-        }
-
+        Debug.LogError("Korean font asset missing at Resources/" + KoreanFontResourcePath + "; falling back to the TMP default font.");
         return TMP_Settings.defaultFontAsset;
     }
 

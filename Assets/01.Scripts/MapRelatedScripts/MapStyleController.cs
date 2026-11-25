@@ -83,6 +83,8 @@ public class MapStyleController : MonoBehaviour
         ConfigurePureVectorMap();
         CreateHorizonGround();
         CreateRadarPulse();
+        if (GetComponent<PlayerHereMarker>() == null)
+            gameObject.AddComponent<PlayerHereMarker>();
     }
 
     void OnEnable()

@@ -41,7 +41,7 @@ public class MapCameraController : MonoBehaviour
 
     [Header("Zoom")]
     [SerializeField] float _defaultZoom = 17f;
-    [SerializeField] float _minZoom = 14.5f;
+    [SerializeField] float _minZoom = 13f;
     [SerializeField] float _maxZoom = 18.5f;
 
     // 렌더 줌과 타일 줌 차이가 이 값을 넘을 때만 타일 줌 변경 (0.5 초과로 둬서 경계에서 매 프레임 재구축 방지).

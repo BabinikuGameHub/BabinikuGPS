@@ -95,6 +95,21 @@ public class GameManager : MonoBehaviour
     {
         Instance = this;
         ActiveCamera = Camera.main;
+        HideMapWorldFromNonMapCameras();
+    }
+
+    // Beacons and the triangle overlay live under the always-active MapPOIManager, so without this
+    // the Cafe/Gacha cameras draw them on top of their own scenes.
+    private void HideMapWorldFromNonMapCameras()
+    {
+        int poiLayer = LayerMask.NameToLayer("POI");
+        if (poiLayer < 0)
+            return;
+
+        if (MainCamera != null)
+            MainCamera.cullingMask &= ~(1 << poiLayer);
+        if (CafeCamera != null)
+            CafeCamera.cullingMask &= ~(1 << poiLayer);
     }
 
     private void Start()

@@ -149,6 +149,9 @@ public class TriangleOverlayController : MonoBehaviour
 
         GameObject edgeGo = new GameObject("TriangleEdges");
         edgeGo.transform.SetParent(transform, false);
+        int mapWorldLayer = LayerMask.NameToLayer("POI");
+        if (mapWorldLayer >= 0)
+            edgeGo.layer = mapWorldLayer; // hidden from Cafe/Gacha cameras (see GameManager)
         _lineRenderer = edgeGo.AddComponent<LineRenderer>();
         _lineRenderer.useWorldSpace = true;
         _lineRenderer.sharedMaterial = _lineMaterial;
@@ -177,6 +180,8 @@ public class TriangleOverlayController : MonoBehaviour
 
         GameObject fillGo = new GameObject("TriangleFill");
         fillGo.transform.SetParent(transform, false);
+        if (mapWorldLayer >= 0)
+            fillGo.layer = mapWorldLayer;
         _fillMesh = new Mesh { name = "TriangleFillMesh" };
         _fillMesh.MarkDynamic();
         _fillMesh.vertices = _fillVertices;

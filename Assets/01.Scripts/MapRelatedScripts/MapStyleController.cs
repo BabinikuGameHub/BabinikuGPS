@@ -258,16 +258,31 @@ public class MapStyleController : MonoBehaviour
         if (subLayers == null)
             return;
 
+        float widthScale = MapLayerLod.LineWidthScale(tileZoom);
         for (int i = 0; i < subLayers.Count; i++)
         {
             VectorSubLayerProperties sub = subLayers[i];
-            sub.coreOptions.isActive = MapLayerLod.IsActive(sub.coreOptions.sublayerName, tileZoom);
+            string name = sub.coreOptions.sublayerName;
+            sub.coreOptions.isActive = MapLayerLod.IsActive(name, tileZoom);
+
+            if (sub.coreOptions.geometryType == VectorPrimitiveType.Line)
+            {
+                // Remember the authored width once, then scale it for this tile zoom
+                if (!_baseLineWidths.TryGetValue(name, out float baseWidth))
+                {
+                    baseWidth = sub.lineGeometryOptions.Width;
+                    _baseLineWidths[name] = baseWidth;
+                }
+                sub.lineGeometryOptions.Width = baseWidth * widthScale;
+            }
         }
 
         LastLodTileZoom = tileZoom;
     }
 
     public int LastLodTileZoom { get; private set; } = -1;
+
+    readonly Dictionary<string, float> _baseLineWidths = new();
 
     const float DefaultTileZoomForLod = 17f;
 

@@ -53,5 +53,18 @@ namespace BabinikuGPS.Core
         {
             return tileZoom >= MinTileZoom(sublayerName);
         }
+
+        /// <summary>Roads are drawn thicker below this tile zoom so they stay visible as the view zooms out.</summary>
+        public const int FullWidthTileZoom = 15;
+        public const float MaxLineWidthScale = 16f;
+
+        /// <summary>Multiplier for line sublayer widths: 1 at city zoom, x2 per two zoom levels out, capped.</summary>
+        public static float LineWidthScale(int tileZoom)
+        {
+            if (tileZoom >= FullWidthTileZoom)
+                return 1f;
+            double scale = System.Math.Pow(2.0, 0.5 * (FullWidthTileZoom - tileZoom));
+            return (float)System.Math.Min(scale, MaxLineWidthScale);
+        }
     }
 }

@@ -47,6 +47,17 @@ namespace BabinikuGPS.Tests.EditMode
         }
 
         [Test]
+        public void LineWidthScale_IsOneAtCityZoomAndGrowsWhenZoomedOut()
+        {
+            Assert.AreEqual(1f, MapLayerLod.LineWidthScale(18), 1e-6f);
+            Assert.AreEqual(1f, MapLayerLod.LineWidthScale(15), 1e-6f);
+            Assert.AreEqual(2f, MapLayerLod.LineWidthScale(13), 1e-4f);
+            Assert.Greater(MapLayerLod.LineWidthScale(9), MapLayerLod.LineWidthScale(13));
+            Assert.AreEqual(MapLayerLod.MaxLineWidthScale, MapLayerLod.LineWidthScale(2), 1e-6f);
+            Assert.AreEqual(MapLayerLod.MaxLineWidthScale, MapLayerLod.LineWidthScale(-4), 1e-6f);
+        }
+
+        [Test]
         public void UnknownLayers_StayActive()
         {
             Assert.IsTrue(MapLayerLod.IsActive("SomethingNew", 2));

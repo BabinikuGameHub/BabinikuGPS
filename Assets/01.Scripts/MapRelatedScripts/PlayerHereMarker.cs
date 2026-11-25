@@ -2,9 +2,9 @@ using BabinikuGPS.Core;
 using UnityEngine;
 
 /// <summary>
-/// "You are here" cue on the map: a billboarded "현재 위치" label above the player and, on a real
-/// device, a flat heading wedge driven by the phone compass. M7 adds world-scale behaviour: the chibi
-/// keeps a constant screen size, and below city zoom it is replaced by a single dot.
+/// "You are here" cue on the map: on a real device a flat heading wedge driven by the phone compass.
+/// M7 adds world-scale behaviour: the chibi keeps a constant screen size, and below city zoom it is
+/// replaced by a single dot. (The floating "현재 위치" text label was removed after the Fold test.)
 /// Lives under MapField, so it is only visible while the Map panel is active.
 /// </summary>
 public class PlayerHereMarker : MonoBehaviour
@@ -13,7 +13,6 @@ public class PlayerHereMarker : MonoBehaviour
     private const int WedgeSteps = 8;
     private const float DotScreenFraction = 0.014f; // dot diameter as a fraction of camera distance
 
-    private TMPro.TextMeshPro _label;
     private Transform _wedge;
     private MeshRenderer _wedgeRenderer;
     private Material _wedgeMaterial;
@@ -33,22 +32,6 @@ public class PlayerHereMarker : MonoBehaviour
     private void Start()
     {
         Transform parent = transform.parent;
-
-        GameObject labelGo = new GameObject("PlayerHereLabel");
-        labelGo.transform.SetParent(parent, false);
-        _label = labelGo.AddComponent<TMPro.TextMeshPro>();
-        TMPro.TMP_FontAsset font = UiStyleHelper.GetKoreanFont();
-        if (font != null)
-            _label.font = font;
-        _label.text = "현재 위치";
-        _label.fontSize = 3.2f;
-        _label.alignment = TMPro.TextAlignmentOptions.Center;
-        _label.enableWordWrapping = false;
-        _label.color = new Color(1f, 0.93f, 0.45f, 1f);
-        _label.outlineWidth = 0.35f;
-        _label.outlineColor = new Color32(30, 40, 55, 255);
-        MeshRenderer labelRenderer = _label.GetComponent<MeshRenderer>();
-        ApplySorting(labelRenderer, "Map", 40);
 
         Shader shader = Shader.Find("Sprites/Default");
         if (shader != null)
@@ -83,7 +66,6 @@ public class PlayerHereMarker : MonoBehaviour
         if (_wedgeMaterial != null) Destroy(_wedgeMaterial);
         if (_dotSprite != null) Destroy(_dotSprite);
         if (_dotTexture != null) Destroy(_dotTexture);
-        if (_label != null) Destroy(_label.gameObject);
         if (_wedge != null) Destroy(_wedge.gameObject);
         if (_dot != null) Destroy(_dot.gameObject);
     }
@@ -101,8 +83,6 @@ public class PlayerHereMarker : MonoBehaviour
         MapCameraController cc = MapCameraController.Instance;
         bool show = player != null && player.gameObject.activeInHierarchy && cam != null;
 
-        if (_label != null)
-            _label.gameObject.SetActive(show);
         if (!show)
         {
             if (_wedgeRenderer != null) _wedgeRenderer.enabled = false;
@@ -113,18 +93,8 @@ public class PlayerHereMarker : MonoBehaviour
         Vector3 p = player.transform.position;
         float dist = Vector3.Distance(cam.transform.position, p);
         float zoom = cc != null ? cc.Zoom : MapZoomLogic.MaxZoom;
-        float size = Mathf.Clamp(dist * 0.045f, 1f, 5_000_000f);
 
         UpdatePlayerVisual(player, cc, zoom);
-
-        if (_label != null)
-        {
-            Transform t = _label.transform;
-            t.rotation = cam.transform.rotation;
-            t.localScale = Vector3.one * size;
-            // Float above the character (or the dot), along the camera's up axis.
-            t.position = p + Vector3.up * 0.5f + cam.transform.up * size * 4.5f;
-        }
 
         UpdateDot(p, cam, dist, zoom);
         UpdateWedge(p, dist, zoom);

@@ -30,6 +30,10 @@ namespace Mapbox.Unity.Map.TileProviders
 		private bool _isFirstLoad;
 		#endregion
 
+		/// <summary>BabinikuGPS (M7): tiles requested by the last extent update.</summary>
+		public int LastTileCount { get; private set; }
+		public int LastTileZoom { get; private set; }
+
 		public override void OnInitialized()
 		{
 			_tiles = new HashSet<UnwrappedTileId>();
@@ -64,6 +68,11 @@ namespace Mapbox.Unity.Map.TileProviders
 			_viewPortWebMercBounds = getcurrentViewPortWebMerc();
 			_currentExtent.activeTiles = GetWithWebMerc(_viewPortWebMercBounds, _map.AbsoluteZoom);
 
+			// BabinikuGPS (M7): expose how many tiles the view asked for, so low-zoom checks can assert the
+			// 7x7 window below keeps requests bounded (<= 49 tiles) even at world scale.
+			LastTileCount = _currentExtent.activeTiles.Count;
+			LastTileZoom = _map.AbsoluteZoom;
+
 			OnExtentChanged();
 		}
 
@@ -81,6 +90,8 @@ namespace Mapbox.Unity.Map.TileProviders
 			UnwrappedTileId swTile = WebMercatorToTileId(swWebMerc, zoom);
 			UnwrappedTileId neTile = WebMercatorToTileId(neWebMerc, zoom);
 
+			// BabinikuGPS: this 7x7 window around the view centre is what bounds the request count (<= 49 tiles)
+			// at every zoom. At zoom 2 the whole world is only 4x4 tiles, so it is never the limiting factor there.
 			int midX = (swTile.X + neTile.X) / 2;
 			int midY = (neTile.Y + swTile.Y) / 2;
 			int minX = Math.Max(swTile.X, midX - 3);

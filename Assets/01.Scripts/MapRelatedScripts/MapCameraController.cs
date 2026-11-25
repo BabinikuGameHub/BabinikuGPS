@@ -1,3 +1,4 @@
+using BabinikuGPS.Core;
 using Mapbox.Unity.Location;
 using Mapbox.Unity.Map;
 using Mapbox.Unity.Utilities;
@@ -41,8 +42,8 @@ public class MapCameraController : MonoBehaviour
 
     [Header("Zoom")]
     [SerializeField] float _defaultZoom = 17f;
-    [SerializeField] float _minZoom = 13f;
-    [SerializeField] float _maxZoom = 18.5f;
+    [SerializeField] float _minZoom = MapZoomLogic.MinZoom;   // M7: whole-world view
+    [SerializeField] float _maxZoom = MapZoomLogic.MaxZoom;
 
     // 렌더 줌과 타일 줌 차이가 이 값을 넘을 때만 타일 줌 변경 (0.5 초과로 둬서 경계에서 매 프레임 재구축 방지).
     // 같은 타일 줌 안에서의 시야 변화는 QuadTreeTileProvider가 카메라 이동을 감지해 알아서 타일 범위를 갱신한다
@@ -69,6 +70,8 @@ public class MapCameraController : MonoBehaviour
     int _tileZoom = 17;        // 정수. 맵 타일 해상도를 결정
 
     float _defaultFarClip;
+    float _defaultNearClip = 0.3f;
+    MapStyleController _styleController;
     bool _isFlying;
     bool _isResetSmoothing;
 
@@ -88,6 +91,10 @@ public class MapCameraController : MonoBehaviour
     float _zoomSmoothVelocity;
 
     public float Zoom => _renderZoom;
+
+    // M7: world-scale overlays scale with how far the camera is from the ground
+    public float CameraDistance => DistanceForZoom(_renderZoom);
+    public float ReferenceDistance => DistanceForZoom(_defaultZoom);
 
     public UnityEvent OnZoomChange;
 
@@ -115,6 +122,7 @@ public class MapCameraController : MonoBehaviour
         if (_referenceCamera != null)
         {
             _defaultFarClip = _referenceCamera.farClipPlane;
+            _defaultNearClip = _referenceCamera.nearClipPlane;
             _referenceCamera.fieldOfView = _cameraFov;
         }
 
@@ -209,15 +217,16 @@ public class MapCameraController : MonoBehaviour
 
             _renderZoom = Mathf.SmoothDamp(_renderZoom, targetDefaultZoom, ref _zoomSmoothVelocity, 0.35f);
             _currentPitch = Mathf.SmoothDamp(_currentPitch, targetDefaultPitch, ref _pitchVelocity, 0.35f);
-            _currentLookAhead = Mathf.SmoothDamp(_currentLookAhead, _lookAheadRatio, ref _lookAheadVelocity, 0.35f);
+            float targetDefaultLookAhead = LookAheadForZoom(targetDefaultZoom);
+            _currentLookAhead = Mathf.SmoothDamp(_currentLookAhead, targetDefaultLookAhead, ref _lookAheadVelocity, 0.35f);
 
             if (Mathf.Abs(_renderZoom - targetDefaultZoom) < 0.01f
                 && Mathf.Abs(_currentPitch - targetDefaultPitch) < 0.05f
-                && Mathf.Abs(_currentLookAhead - _lookAheadRatio) < 0.002f)
+                && Mathf.Abs(_currentLookAhead - targetDefaultLookAhead) < 0.002f)
             {
                 _renderZoom = targetDefaultZoom;
                 _currentPitch = targetDefaultPitch;
-                _currentLookAhead = _lookAheadRatio;
+                _currentLookAhead = targetDefaultLookAhead;
                 _zoomSmoothVelocity = 0f;
                 _pitchVelocity = 0f;
                 _lookAheadVelocity = 0f;
@@ -236,11 +245,11 @@ public class MapCameraController : MonoBehaviour
         {
             float targetPitch = PitchForZoom(_renderZoom);
             _currentPitch = Mathf.SmoothDamp(_currentPitch, targetPitch, ref _pitchVelocity, 0.12f);
-            _currentLookAhead = Mathf.SmoothDamp(_currentLookAhead, _lookAheadRatio, ref _lookAheadVelocity, 0.12f);
+            _currentLookAhead = Mathf.SmoothDamp(_currentLookAhead, LookAheadForZoom(_renderZoom), ref _lookAheadVelocity, 0.12f);
         }
 
         Vector3 groundPivot = ResolveFollowPivotWorld();
-        ApplyCameraTransform(groundPivot, DistanceForZoom(_renderZoom), _currentPitch, _currentYaw, _currentLookAhead);
+        ApplyCameraTransform(groundPivot, DistanceForZoom(_renderZoom), _currentPitch, RenderYaw(), _currentLookAhead);
     }
 
     Vector3 ResolveFollowPivotWorld()
@@ -272,7 +281,7 @@ public class MapCameraController : MonoBehaviour
     void ApplyCameraFollowTransform()
     {
         Vector3 pivot = ResolveFollowPivotWorld();
-        ApplyCameraTransform(pivot, DistanceForZoom(_renderZoom), _currentPitch, _currentYaw, _currentLookAhead);
+        ApplyCameraTransform(pivot, DistanceForZoom(_renderZoom), _currentPitch, RenderYaw(), _currentLookAhead);
     }
 
     float DistanceForZoom(float zoom)
@@ -281,10 +290,28 @@ public class MapCameraController : MonoBehaviour
         return referenceBase * Mathf.Pow(2f, _referenceZoom - zoom);
     }
 
+    // M7: city tilt blends to a top-down view at world scale (rules live in BabinikuGPS.Core.MapZoomLogic)
     float PitchForZoom(float zoom)
     {
-        float t = Mathf.InverseLerp(_maxZoom, _minZoom, Mathf.Clamp(zoom, _minZoom, _maxZoom));
-        return Mathf.Lerp(_closePitch, _farPitch, t);
+        return MapZoomLogic.PitchForZoom(Mathf.Clamp(zoom, _minZoom, _maxZoom), _closePitch, _farPitch);
+    }
+
+    // 줌아웃하면 요 회전이 북쪽 위로 풀린다. 사용자가 정한 yaw는 _currentYaw에 남아 줌인하면 복귀
+    float RenderYaw()
+    {
+        return MapZoomLogic.EffectiveYaw(_currentYaw, _renderZoom);
+    }
+
+    // 월드 스케일에서는 플레이어를 화면 중앙에 둔다
+    float LookAheadForZoom(float zoom)
+    {
+        return _lookAheadRatio * MapZoomLogic.OrbitFactor(zoom);
+    }
+
+    // 줌아웃할수록 핀치/스크롤 한 번에 더 많이 이동
+    float ScaledZoomDelta(float delta)
+    {
+        return delta * MapZoomLogic.ZoomStepMultiplier(_renderZoom);
     }
 
     // 값이 실제로 바뀔 때만 SetPositionAndRotation 호출.
@@ -304,6 +331,8 @@ public class MapCameraController : MonoBehaviour
             cam.SetPositionAndRotation(desiredPos, rot);
         }
 
+        // M7: at world scale the camera is millions of units away, so near/far grow with distance
+        _referenceCamera.nearClipPlane = Mathf.Max(_defaultNearClip, MapZoomLogic.NearClipForDistance(distance));
         _referenceCamera.farClipPlane = Mathf.Max(_defaultFarClip, distance * 4.5f, 1200f);
     }
 
@@ -357,6 +386,12 @@ public class MapCameraController : MonoBehaviour
     // 타일 범위 계산(UpdateTileExtent)이 카메라 시야 기준이므로 카메라 위치/각도가 확정된 뒤 호출해야 한다
     void UpdateMap(Vector2d latLon, int tileZoom)
     {
+        // M7 layer LOD must be set before the new tiles are requested
+        if (_styleController == null && _mapManager != null)
+            _styleController = _mapManager.GetComponent<MapStyleController>();
+        if (_styleController != null)
+            _styleController.ApplyLodForTileZoom(tileZoom);
+
         _mapManager.UpdateMap(latLon, tileZoom);
     }
 
@@ -376,8 +411,8 @@ public class MapCameraController : MonoBehaviour
 
         // 월드 스케일은 줌/중심과 무관하게 고정이므로 현재 카메라 yaw 기준으로 핀들의 화면 폭/깊이 투영 범위를 계산
         Vector3 centerWorld = _mapManager.GeoToWorldPosition(center, false);
-        Vector3 yawRight = Quaternion.Euler(0f, _currentYaw, 0f) * Vector3.right;
-        Vector3 yawForward = Quaternion.Euler(0f, _currentYaw, 0f) * Vector3.forward;
+        Vector3 yawRight = Quaternion.Euler(0f, RenderYaw(), 0f) * Vector3.right;
+        Vector3 yawForward = Quaternion.Euler(0f, RenderYaw(), 0f) * Vector3.forward;
         float halfWidth = 0f;
         float halfDepth = 0f;
         foreach (Vector2d point in points)
@@ -395,7 +430,9 @@ public class MapCameraController : MonoBehaviour
         float requiredDistance = Mathf.Max(requiredVertical, requiredHorizontal) * Mathf.Max(padding, 1.45f);
         float referenceBase = _baseDistance > 0f ? _baseDistance : _baseHeight;
         float targetZoom = _referenceZoom - Mathf.Log(Mathf.Max(requiredDistance, 1f) / referenceBase, 2f);
-        targetZoom = Mathf.Clamp(targetZoom, 2f, _maxZoom);
+        targetZoom = Mathf.Clamp(targetZoom, _minZoom, _maxZoom);
+        // 월드 스케일 연출이면 틸트 대신 탑다운으로
+        float flyPitch = Mathf.Max(_settlementPitch, PitchForZoom(targetZoom));
 
         // 맵을 핀 중심으로 재중심하고 타일 줌을 최종 값으로. 재중심으로 바뀐 월드 좌표에 맞춰 시작 위치 복원
         _tileZoom = Mathf.RoundToInt(targetZoom);
@@ -417,15 +454,15 @@ public class MapCameraController : MonoBehaviour
 
             currentPivot = Vector3.SmoothDamp(currentPivot, targetWorld, ref velocity, smoothTime);
             _renderZoom = Mathf.SmoothDamp(_renderZoom, targetZoom, ref zoomVelocity, smoothTime);
-            _currentPitch = Mathf.SmoothDamp(_currentPitch, _settlementPitch, ref pitchVelocity, smoothTime);
+            _currentPitch = Mathf.SmoothDamp(_currentPitch, flyPitch, ref pitchVelocity, smoothTime);
             _currentLookAhead = Mathf.SmoothDamp(_currentLookAhead, 0f, ref lookAheadVelocity, smoothTime);
 
-            ApplyCameraTransform(currentPivot, DistanceForZoom(_renderZoom), _currentPitch, _currentYaw, _currentLookAhead);
+            ApplyCameraTransform(currentPivot, DistanceForZoom(_renderZoom), _currentPitch, RenderYaw(), _currentLookAhead);
             OnZoomChange.Invoke();
 
             // SmoothDamp의 꼬리는 눈에 띄지 않으므로 충분히 가까우면 종료
             bool arrived = Mathf.Abs(_renderZoom - targetZoom) < 0.02f
-                && Mathf.Abs(_currentPitch - _settlementPitch) < 0.1f
+                && Mathf.Abs(_currentPitch - flyPitch) < 0.1f
                 && (currentPivot - targetWorld).sqrMagnitude < 0.25f;
             if (arrived) break;
 
@@ -433,9 +470,9 @@ public class MapCameraController : MonoBehaviour
         }
 
         _renderZoom = targetZoom;
-        _currentPitch = _settlementPitch;
+        _currentPitch = flyPitch;
         _currentLookAhead = 0f;
-        ApplyCameraTransform(targetWorld, DistanceForZoom(_renderZoom), _currentPitch, _currentYaw, _currentLookAhead);
+        ApplyCameraTransform(targetWorld, DistanceForZoom(_renderZoom), _currentPitch, RenderYaw(), _currentLookAhead);
         OnZoomChange.Invoke();
 
         _isFlying = false;
@@ -474,12 +511,12 @@ public class MapCameraController : MonoBehaviour
         ZoomMapUsingTouchOrMouse(scrollDelta);
 
         float xMove = Input.GetAxis("Horizontal");
-        if (!Mathf.Approximately(xMove, 0f))
+        if (!Mathf.Approximately(xMove, 0f) && MapZoomLogic.IsOrbitAllowed(_renderZoom))
             _targetYaw += xMove * 90f * Time.deltaTime;
 
         float zMove = Input.GetAxis("Vertical");
         if (!Mathf.Approximately(zMove, 0f))
-            SetRenderZoom(_renderZoom + zMove * 1.5f * Time.deltaTime);
+            SetRenderZoom(_renderZoom + ScaledZoomDelta(zMove * 1.5f * Time.deltaTime));
 
         if (Input.GetMouseButtonDown(0) && (EventSystem.current == null || !EventSystem.current.IsPointerOverGameObject()))
         {
@@ -489,7 +526,7 @@ public class MapCameraController : MonoBehaviour
         else if (Input.GetMouseButton(0) && _shouldDrag)
         {
             float dx = Input.mousePosition.x - _mousePositionPrevious.x;
-            if (!Mathf.Approximately(dx, 0f))
+            if (!Mathf.Approximately(dx, 0f) && MapZoomLogic.IsOrbitAllowed(_renderZoom))
                 _targetYaw += (dx / Mathf.Max(Screen.width, 1f)) * _orbitDegreesPerScreenWidth;
             _mousePositionPrevious = Input.mousePosition;
         }
@@ -507,7 +544,7 @@ public class MapCameraController : MonoBehaviour
             case 1:
                 {
                     Touch touch = Input.GetTouch(0);
-                    if (touch.phase == TouchPhase.Moved)
+                    if (touch.phase == TouchPhase.Moved && MapZoomLogic.IsOrbitAllowed(_renderZoom))
                     {
                         _targetYaw += (touch.deltaPosition.x / Mathf.Max(Screen.width, 1f)) * _orbitDegreesPerScreenWidth;
                     }
@@ -529,7 +566,7 @@ public class MapCameraController : MonoBehaviour
                         zoomFactor = Mathf.Log(touchDeltaMag / prevTouchDeltaMag, 2f);
                 }
                 if (!Mathf.Approximately(zoomFactor, 0f))
-                    SetRenderZoom(_renderZoom + zoomFactor);
+                    SetRenderZoom(_renderZoom + ScaledZoomDelta(zoomFactor));
                 break;
             default:
                 break;
@@ -541,7 +578,7 @@ public class MapCameraController : MonoBehaviour
         if (Mathf.Approximately(zoomFactor, 0f))
             return;
 
-        SetRenderZoom(_renderZoom + zoomFactor * _zoomSpeed);
+        SetRenderZoom(_renderZoom + ScaledZoomDelta(zoomFactor * _zoomSpeed));
     }
 
     public void SetCameraPosition(Vector3 cameraPoint)
@@ -564,7 +601,7 @@ public class MapCameraController : MonoBehaviour
             _renderZoom = Mathf.Clamp(_defaultZoom, _minZoom, _maxZoom);
             _tileZoom = Mathf.RoundToInt(_renderZoom);
             _currentPitch = PitchForZoom(_renderZoom);
-            _currentLookAhead = _lookAheadRatio;
+            _currentLookAhead = LookAheadForZoom(_renderZoom);
             ApplyCameraFollowTransform();
             return;
         }

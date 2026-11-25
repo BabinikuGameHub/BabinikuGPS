@@ -245,7 +245,8 @@ public class TriangleOverlayController : MonoBehaviour
             return;
 
         float zoom = _cameraController != null ? _cameraController.Zoom : 17f;
-        float width = Mathf.Clamp(Mathf.Pow(2f, 17f - zoom) * 0.9f, 0.35f, 12f);
+        // M7: keep the line readable at world scale (was capped at 12 world units)
+        float width = Mathf.Clamp(Mathf.Pow(2f, 17f - zoom) * 0.9f, 0.35f, 1_000_000f);
         _lineRenderer.startWidth = width;
         _lineRenderer.endWidth = width;
     }

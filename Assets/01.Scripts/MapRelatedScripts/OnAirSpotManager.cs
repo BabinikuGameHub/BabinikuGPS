@@ -117,6 +117,15 @@ namespace Mapbox.Examples
 
         private void Update()
         {
+            // M7: spots and their beacons only exist at city scale. Below that there is nothing to show
+            // and scanning world-sized tiles for POIs would be wasted work.
+            MapCameraController zoomSource = MapCameraController.Instance;
+            bool cityDetail = zoomSource == null || MapZoomLogic.ShowCityDetail(zoomSource.Zoom);
+            if (_markersRoot != null && _markersRoot.gameObject.activeSelf != cityDetail)
+                _markersRoot.gameObject.SetActive(cityDetail);
+            if (!cityDetail)
+                return;
+
             if (_syntheticSpotsOverride == null && Time.unscaledTime >= _nextScanTime)
             {
                 _nextScanTime = Time.unscaledTime + ScanIntervalSeconds;
@@ -155,7 +164,7 @@ namespace Mapbox.Examples
                 Transform t = label.transform;
                 t.rotation = cam.transform.rotation;
                 float dist = Vector3.Distance(cam.transform.position, t.position);
-                float size = Mathf.Clamp(dist * 0.045f, 1f, 80f);
+                float size = Mathf.Clamp(dist * 0.045f, 1f, 500f);
                 t.localScale = new Vector3(size, size, size);
             }
         }

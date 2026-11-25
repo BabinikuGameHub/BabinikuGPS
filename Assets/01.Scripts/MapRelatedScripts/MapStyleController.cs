@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using BabinikuGPS.Core;
 using Mapbox.Unity.Map;
 using Mapbox.Unity.MeshGeneration.Filters;
 using Mapbox.Unity.MeshGeneration.Modifiers;
@@ -112,6 +113,11 @@ public class MapStyleController : MonoBehaviour
         {
             Vector3 camPos = _mapCamera.transform.position;
             _horizonGround.position = new Vector3(camPos.x, -0.15f, camPos.z);
+
+            // M7: the quad is +-12000 units; grow it with the camera so ground colour still fills the view at world scale
+            MapCameraController cc = MapCameraController.Instance;
+            float groundScale = cc != null ? Mathf.Max(1f, cc.CameraDistance / 3000f) : 1f;
+            _horizonGround.localScale = new Vector3(groundScale, 1f, groundScale);
         }
 
         UpdateHorizonFog();
@@ -195,39 +201,75 @@ public class MapStyleController : MonoBehaviour
             else
                 vp.vectorSubLayers.Clear();
 
+            // Sublayer names come from MapLayerLod so the zoom LOD table and this list cannot drift apart.
             vp.vectorSubLayers.Add(CreatePolygonSubLayer(
-                "Water", "water", 0.08f, _waterMat, null, false));
+                MapLayerLod.Water, "water", 0.08f, _waterMat, null, false));
 
             vp.vectorSubLayers.Add(CreateLineSubLayer(
-                "Waterways", "waterway", null, _waterwayWidth, 0.09f, _waterMat));
+                MapLayerLod.Waterways, "waterway", null, _waterwayWidth, 0.09f, _waterMat));
 
             vp.vectorSubLayers.Add(CreatePolygonSubLayer(
-                "Parks", "landuse", 0.14f, _parkMat,
+                MapLayerLod.Parks, "landuse", 0.14f, _parkMat,
                 "park,grass,wood,forest,scrub,pitch,garden,playground", false));
 
+            // Casings are split so major-road outlines can appear (zoom 9+) before minor streets (zoom 13+).
             vp.vectorSubLayers.Add(CreateLineSubLayer(
-                "RoadCasings", "road",
-                "motorway,motorway_link,trunk,trunk_link,primary,primary_link,secondary,secondary_link,tertiary,tertiary_link,street,street_limited",
+                MapLayerLod.RoadCasingsMajor, "road",
+                "motorway,motorway_link,trunk,trunk_link,primary,primary_link,secondary,secondary_link,tertiary,tertiary_link",
                 _roadCasingWidth, 0.20f, _roadOutlineMat));
 
             vp.vectorSubLayers.Add(CreateLineSubLayer(
-                "Walkways", "road",
+                MapLayerLod.RoadCasingsMinor, "road",
+                "street,street_limited",
+                _roadCasingWidth, 0.20f, _roadOutlineMat));
+
+            vp.vectorSubLayers.Add(CreateLineSubLayer(
+                MapLayerLod.Walkways, "road",
                 "pedestrian,path,footway,steps",
                 _walkwayWidth, 0.22f, _walkwayMat));
 
             vp.vectorSubLayers.Add(CreateLineSubLayer(
-                "MinorRoads", "road",
+                MapLayerLod.MinorRoads, "road",
                 "street,street_limited,service",
                 _minorRoadWidth, 0.25f, _minorRoadMat));
 
             vp.vectorSubLayers.Add(CreateLineSubLayer(
-                "MajorRoads", "road",
+                MapLayerLod.MajorRoads, "road",
                 "motorway,motorway_link,trunk,trunk_link,primary,primary_link,secondary,secondary_link,tertiary,tertiary_link",
                 _majorRoadWidth, 0.29f, _majorRoadMat));
 
             vp.vectorSubLayers.Add(CreateBuildingSubLayer());
+
+            ApplyLodForTileZoom(Mathf.RoundToInt(DefaultTileZoomForLod));
         }
     }
+
+    // M7 layer LOD: Mapbox reads VectorSubLayerProperties.coreOptions.isActive when it builds a tile, so
+    // switching layers off before the tile request means no meshes are generated for hidden layers.
+    // Tiles already on screen keep their meshes; they are replaced when the tile zoom changes.
+    public void ApplyLodForTileZoom(int tileZoom)
+    {
+        if (_map == null)
+            _map = GetComponent<AbstractMap>();
+        if (_map == null || !(_map.VectorData is VectorLayer vectorLayer))
+            return;
+
+        List<VectorSubLayerProperties> subLayers = vectorLayer.LayerProperty.vectorSubLayers;
+        if (subLayers == null)
+            return;
+
+        for (int i = 0; i < subLayers.Count; i++)
+        {
+            VectorSubLayerProperties sub = subLayers[i];
+            sub.coreOptions.isActive = MapLayerLod.IsActive(sub.coreOptions.sublayerName, tileZoom);
+        }
+
+        LastLodTileZoom = tileZoom;
+    }
+
+    public int LastLodTileZoom { get; private set; } = -1;
+
+    const float DefaultTileZoomForLod = 17f;
 
     Material CreateUnlitMaterial(string matName, Color color)
     {
@@ -488,7 +530,13 @@ public class MapStyleController : MonoBehaviour
     {
         if (_radarRenderer == null) return;
 
+        MapCameraController cc = MapCameraController.Instance;
+        // M7: no radar pulse at world scale; below street level it scales so it keeps its screen size
+        bool cityDetail = cc == null || MapZoomLogic.ShowCityDetail(cc.Zoom);
+        float radarScale = cc != null ? MapZoomLogic.MarkerScale(cc.CameraDistance, cc.ReferenceDistance) : 1f;
+
         bool active = _enableRadarPulse
+            && cityDetail
             && PlayerLocationFollower.Instance != null
             && PlayerLocationFollower.Instance.gameObject.activeInHierarchy;
 
@@ -503,8 +551,8 @@ public class MapStyleController : MonoBehaviour
         float duration = Mathf.Max(_pulseDuration, 0.1f);
         float t = (Time.time % duration) / duration;
         float eased = 1f - (1f - t) * (1f - t);
-        float radius = Mathf.Lerp(2.0f, _pulseMaxRadius, eased);
-        float thickness = Mathf.Max(_pulseBaseThickness * (1f - t), 0.02f);
+        float radius = Mathf.Lerp(2.0f, _pulseMaxRadius, eased) * radarScale;
+        float thickness = Mathf.Max(_pulseBaseThickness * (1f - t), 0.02f) * radarScale;
 
         float rInner = Mathf.Max(0.1f, radius - thickness * 0.5f);
         float rOuter = radius + thickness * 0.5f;

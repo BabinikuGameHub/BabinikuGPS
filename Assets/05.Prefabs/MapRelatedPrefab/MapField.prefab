@@ -405,7 +405,7 @@ MonoBehaviour:
   _debugReticle: {fileID: 0}
   _baseHeight: 100
   _defaultZoom: 17
-  _minZoom: 13
+  _minZoom: 2
   _maxZoom: 18.5
   _tileZoomThreshold: 0.6
   _followSmoothTime: 0.6

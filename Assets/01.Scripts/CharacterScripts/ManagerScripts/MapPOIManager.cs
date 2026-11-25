@@ -90,6 +90,7 @@ namespace Mapbox.Examples
         Coroutine _settlementRoutine;
         TriangleOverlayController _triangleOverlay;
         TerritoryHistoryRenderer _territoryRenderer;
+        MapLabelManager _labelManager;
         MapHudController _hudController;
         MapBiomeDetector _biomeDetector;
         OnAirSpotManager _spotManager;
@@ -211,6 +212,14 @@ namespace Mapbox.Examples
                 if (_triangleOverlay == null)
                     _triangleOverlay = gameObject.AddComponent<TriangleOverlayController>();
                 _triangleOverlay.Initialize(this, _map);
+            }
+
+            if (_labelManager == null)
+            {
+                _labelManager = gameObject.GetComponent<MapLabelManager>();
+                if (_labelManager == null)
+                    _labelManager = gameObject.AddComponent<MapLabelManager>();
+                _labelManager.Initialize(_map);
             }
 
             if (_territoryRenderer == null)
@@ -481,14 +490,11 @@ namespace Mapbox.Examples
                     out OnAirSpotCandidate snappedSpot,
                     out _))
             {
-                Vector2d snappedLoc = new Vector2d(snappedSpot.Latitude, snappedSpot.Longitude);
-                if (!IsTooCloseToExistingPins(snappedLoc))
-                {
-                    currentLocation = snappedLoc;
-                    claimedSpotId = snappedSpot.SpotId;
-                    claimedSpotName = snappedSpot.Name;
-                    claimedSpotCat = snappedSpot.Category;
-                }
+                // The pin stays where the player stands. A spot within the snap radius only grants its
+                // bonus (and is claimed for the day); moving the pin to it felt like a bug on the Fold.
+                claimedSpotId = snappedSpot.SpotId;
+                claimedSpotName = snappedSpot.Name;
+                claimedSpotCat = snappedSpot.Category;
             }
 
             if (IsTooCloseToExistingPins(currentLocation))
@@ -550,7 +556,7 @@ namespace Mapbox.Examples
             else if (claimedSpotCat != OnAirSpotCategory.None)
             {
                 GameManager.Instance.PopupMessage(
-                    $"방송 스팟 [{claimedSpotName}] 스냅! (+{OnAirSpotLogic.GetBonusP(claimedSpotCat):N0} P)");
+                    $"방송 스팟 [{claimedSpotName}] 보너스! (+{OnAirSpotLogic.GetBonusP(claimedSpotCat):N0} P)");
             }
             else if (biomeMatched)
             {

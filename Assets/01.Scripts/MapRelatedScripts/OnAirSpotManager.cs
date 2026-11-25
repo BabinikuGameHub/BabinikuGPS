@@ -44,7 +44,6 @@ namespace Mapbox.Examples
         private struct SpotMarkerVisual
         {
             public GameObject Go;
-            public TMPro.TextMeshPro Label;
             public SpriteRenderer Renderer;
             public OnAirSpotCandidate Spot;
             public float BaseScale;
@@ -144,28 +143,6 @@ namespace Mapbox.Examples
                     float s = mv.IsAvailable ? mv.BaseScale * pulse : mv.BaseScale * 0.85f;
                     mv.Go.transform.localScale = new Vector3(s, s, s);
                 }
-                UpdateLabels();
-            }
-        }
-
-        // Landmark names: billboarded toward the active camera, kept a roughly constant size on screen.
-        private void UpdateLabels()
-        {
-            Camera cam = GameManager.ActiveCamera;
-            if (cam == null)
-                return;
-
-            for (int i = 0; i < _markers.Count; i++)
-            {
-                TMPro.TextMeshPro label = _markers[i].Label;
-                if (label == null)
-                    continue;
-
-                Transform t = label.transform;
-                t.rotation = cam.transform.rotation;
-                float dist = Vector3.Distance(cam.transform.position, t.position);
-                float size = Mathf.Clamp(dist * 0.045f, 1f, 500f);
-                t.localScale = new Vector3(size, size, size);
             }
         }
 
@@ -471,8 +448,6 @@ namespace Mapbox.Examples
             {
                 if (_markers[i].Go != null)
                     Destroy(_markers[i].Go);
-                if (_markers[i].Label != null)
-                    Destroy(_markers[i].Label.gameObject);
             }
             _markers.Clear();
 
@@ -497,12 +472,9 @@ namespace Mapbox.Examples
                     sr.sortingOrder = 14;
                 }
 
-                TMPro.TextMeshPro label = CreateLabel(spot, mapWorldLayer);
-
                 _markers.Add(new SpotMarkerVisual
                 {
                     Go = go,
-                    Label = label,
                     Renderer = sr,
                     Spot = spot,
                     BaseScale = 1f,
@@ -512,39 +484,6 @@ namespace Mapbox.Examples
 
             RepositionMarkers();
             RefreshSpotVisuals();
-        }
-
-        private TMPro.TextMeshPro CreateLabel(OnAirSpotCandidate spot, int layer)
-        {
-            if (string.IsNullOrEmpty(spot.Name))
-                return null;
-
-            GameObject labelGo = new GameObject($"SpotLabel_{spot.Name}");
-            labelGo.transform.SetParent(_markersRoot, false);
-            if (layer >= 0)
-                labelGo.layer = layer;
-
-            TMPro.TextMeshPro text = labelGo.AddComponent<TMPro.TextMeshPro>();
-            TMPro.TMP_FontAsset font = UiStyleHelper.GetKoreanFont();
-            if (font != null)
-                text.font = font;
-            text.text = spot.Name;
-            text.fontSize = 3f;
-            text.alignment = TMPro.TextAlignmentOptions.Center;
-            text.enableWordWrapping = false;
-            text.overflowMode = TMPro.TextOverflowModes.Overflow;
-            text.color = Color.white;
-            text.outlineWidth = 0.3f;
-            text.outlineColor = new Color32(30, 40, 55, 255);
-
-            MeshRenderer mr = text.GetComponent<MeshRenderer>();
-            if (mr != null && SortingLayer.IsValid(SortingLayer.NameToID("Map")))
-            {
-                mr.sortingLayerName = "Map";
-                mr.sortingOrder = 30;
-            }
-
-            return text;
         }
 
         private void RepositionMarkers()
@@ -579,8 +518,6 @@ namespace Mapbox.Examples
                 mv.Go.SetActive(true);
                 mv.Go.transform.position = new Vector3(worldCenter.x, 0.12f, worldCenter.z);
                 mv.Go.transform.localScale = new Vector3(diameter, diameter, diameter);
-                if (mv.Label != null)
-                    mv.Label.transform.position = new Vector3(worldCenter.x, 1.5f, worldCenter.z);
                 _markers[i] = mv;
             }
         }

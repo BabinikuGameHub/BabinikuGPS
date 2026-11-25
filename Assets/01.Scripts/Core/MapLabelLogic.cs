@@ -178,10 +178,10 @@ namespace BabinikuGPS.Core
         private static int MaxPoiScaleRank(float zoom)
         {
             if (zoom < 11f) return 0;
-            if (zoom < 12.5f) return 1;
-            if (zoom < 13.5f) return 2;
-            if (zoom < 14.5f) return 3;
-            if (zoom < 16f) return 4;
+            if (zoom < 12f) return 1;
+            if (zoom < 13f) return 2;
+            if (zoom < 14f) return 3;
+            if (zoom < 15.5f) return 4;
             return 99;
         }
 

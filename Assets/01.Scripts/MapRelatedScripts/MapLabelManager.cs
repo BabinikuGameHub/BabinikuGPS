@@ -84,6 +84,7 @@ namespace Mapbox.Examples
         private readonly Dictionary<string, int> _candidateIndexByKey = new Dictionary<string, int>();
         private float _nextDeclutter;
         private TMPro.TMP_FontAsset _font;
+        private Shader _overlayShader;
         private int _poiLayer = -1;
 
         /// <summary>Diagnostics: candidates per kind after the last tile scan, and labels currently wanted.</summary>
@@ -627,10 +628,18 @@ namespace Mapbox.Examples
             text.outlineColor = OutlineColor;
             text.color = Color.clear;
 
-            // Like SpriteOnTop: 3D buildings must not hide names. TMP's SDF shader reads this property for ZTest.
-            Material mat = text.fontMaterial; // per-label instance
-            if (mat != null && mat.HasProperty("unity_GUIZTestMode"))
-                mat.SetFloat("unity_GUIZTestMode", (float)UnityEngine.Rendering.CompareFunction.Always);
+            // Like SpriteOnTop: 3D buildings must not hide names. TMP's overlay SDF shader uses ZTest Always. The
+            // shader is referenced through a tiny material in Resources so it is always included in builds.
+            if (_overlayShader == null)
+            {
+                Material overlay = Resources.Load<Material>("MapLabelOverlay");
+                _overlayShader = overlay != null ? overlay.shader : Shader.Find("TextMeshPro/Distance Field Overlay");
+            }
+            if (_overlayShader != null)
+            {
+                Material instance = text.fontMaterial; // per-label instance, keeps the font atlas
+                instance.shader = _overlayShader;
+            }
             go.SetActive(false);
 
             return new Slot { Text = text, Transform = go.transform };

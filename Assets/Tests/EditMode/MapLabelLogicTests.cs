@@ -154,10 +154,10 @@ namespace BabinikuGPS.Tests.EditMode
             Assert.IsFalse(MapLabelLogic.PassesRankFilter(MapLabelKind.Landmark, 1, 9f));
             Assert.IsTrue(MapLabelLogic.PassesRankFilter(MapLabelKind.Landmark, 1, 11.5f));
             Assert.IsFalse(MapLabelLogic.PassesRankFilter(MapLabelKind.Landmark, 3, 12f));
-            Assert.IsTrue(MapLabelLogic.PassesRankFilter(MapLabelKind.Landmark, 2, 13f));
-            Assert.IsTrue(MapLabelLogic.PassesRankFilter(MapLabelKind.Landmark, 3, 14f));
-            Assert.IsFalse(MapLabelLogic.PassesRankFilter(MapLabelKind.Landmark, 4, 14f));
-            Assert.IsTrue(MapLabelLogic.PassesRankFilter(MapLabelKind.Landmark, 4, 15f));
+            Assert.IsTrue(MapLabelLogic.PassesRankFilter(MapLabelKind.Landmark, 2, 12.5f));
+            Assert.IsTrue(MapLabelLogic.PassesRankFilter(MapLabelKind.Landmark, 3, 13f));
+            Assert.IsFalse(MapLabelLogic.PassesRankFilter(MapLabelKind.Landmark, 4, 13.5f));
+            Assert.IsTrue(MapLabelLogic.PassesRankFilter(MapLabelKind.Landmark, 4, 14f));
             Assert.IsTrue(MapLabelLogic.PassesRankFilter(MapLabelKind.Landmark, 4, 16.5f));
             Assert.IsTrue(MapLabelLogic.PassesRankFilter(MapLabelKind.Landmark, 9, 18f));
         }

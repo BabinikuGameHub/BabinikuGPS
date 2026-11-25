@@ -481,6 +481,16 @@ public class MapHudController : MonoBehaviour
             }
         }
 
+        // M7: lifetime claimed area (sum of every settled triangle). ASCII units: the pixel font has no square-metre glyphs.
+        TerritoryHistory territory = GameManager.Instance != null ? GameManager.Instance.TerritoryHistory : null;
+        if (territory != null && territory.Count > 0)
+        {
+            double km2 = territory.TotalAreaKm2;
+            text += km2 >= 0.01
+                ? $" · 누적 영토 {km2:N2}km2 ({territory.Count}곳)"
+                : $" · 누적 영토 {territory.TotalAreaSqM:N0}m2 ({territory.Count}곳)";
+        }
+
         _envBannerText.text = text;
         if (_envBannerBg != null)
         {

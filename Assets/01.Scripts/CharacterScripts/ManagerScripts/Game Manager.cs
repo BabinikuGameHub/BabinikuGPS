@@ -72,11 +72,14 @@ public class GameManager : MonoBehaviour
     private bool _hasCompletedTutorial;
     private long _lastCafeClaimUtcTicks;
     private HashSet<string> _claimedSpotIdsToday = new();
+    private TerritoryHistory _territoryHistory = new();
 
     public event Action CharacterRosterChanged;
     public event Action ClaimedSpotsChanged;
+    public event Action TerritoryChanged;
 
     public PlayerLifetimeRecords LifetimeRecords => _lifetimeRecords;
+    public TerritoryHistory TerritoryHistory => _territoryHistory;
     public bool HasCompletedTutorial => _hasCompletedTutorial;
     public long LastCafeClaimUtcTicks => _lastCafeClaimUtcTicks;
     public IReadOnlyCollection<string> ClaimedSpotIdsToday => _claimedSpotIdsToday;
@@ -217,6 +220,25 @@ public class GameManager : MonoBehaviour
     {
         _lifetimeRecords ??= new PlayerLifetimeRecords();
         _lifetimeRecords.RecordSettlement(totalScore, areaSqM);
+    }
+
+    // M7: every settled triangle is kept (corners, date, score) so the world map can show past territory
+    public void RecordTerritory(
+        double lat1, double lon1,
+        double lat2, double lon2,
+        double lat3, double lon3,
+        int totalScore)
+    {
+        _territoryHistory ??= new TerritoryHistory();
+        string today = DateTime.Now.ToString("yyyy-MM-dd");
+        if (_territoryHistory.Add(lat1, lon1, lat2, lon2, lat3, lon3, today, totalScore))
+            TerritoryChanged?.Invoke();
+    }
+
+    public void SetTerritoryHistory(TerritoryHistory history)
+    {
+        _territoryHistory = history ?? new TerritoryHistory();
+        TerritoryChanged?.Invoke();
     }
     
     public void SetPoints(int points)
@@ -488,8 +510,8 @@ public class GameManager : MonoBehaviour
 [System.Serializable]
 public class PlayerData
 {
-    // 세이브 포맷 버전. 1 이하 = 배열, 2 = uniqueID+결산, 3 = 누적기록+튜토리얼, 4 = 카페 방치+오늘의 방송스팟
-    public const int CURRENT_VERSION = 4;
+    // 세이브 포맷 버전. 1 이하 = 배열, 2 = uniqueID+결산, 3 = 누적기록+튜토리얼, 4 = 카페 방치+오늘의 방송스팟, 5 = 결산한 삼각형 기록(영토)
+    public const int CURRENT_VERSION = TerritoryHistory.SaveVersion;
 
     public int version;
     public int points;
@@ -509,6 +531,8 @@ public class PlayerData
     public bool hasCompletedTutorial;
     public long lastCafeClaimUtcTicks;
     public List<string> claimedSpotIdsToday;
+    // v5: 결산한 삼각형 전부(꼭짓점 3개, 날짜, 점수). v1~v4 세이브에는 없으므로 null로 읽힌다
+    public List<TerritoryRecord> territories;
 
     public void ResetPOI()
     {
@@ -572,6 +596,9 @@ public class PlayerData
             hasCompletedTutorial = tutorialDone,
             lastCafeClaimUtcTicks = lastCafeClaimUtcTicks,
             claimedSpotIdsToday = claimedSpots != null ? claimedSpots.Where(s => !string.IsNullOrEmpty(s)).Distinct().ToList() : new List<string>(),
+            territories = GameManager.Instance.TerritoryHistory != null
+                ? GameManager.Instance.TerritoryHistory.ToSaveData()
+                : new List<TerritoryRecord>(),
         };
 
 
@@ -629,6 +656,7 @@ public class PlayerData
             hasCompletedTutorial = false,
             lastCafeClaimUtcTicks = 0L,
             claimedSpotIdsToday = new List<string>(),
+            territories = new List<TerritoryRecord>(),
         };
     }
 
@@ -672,6 +700,13 @@ public class PlayerData
             if (lastCafeClaimUtcTicks <= 0L && characters.Values.Any(v => v > 0))
                 lastCafeClaimUtcTicks = DateTime.UtcNow.Ticks;
             claimedSpotIdsToday ??= new List<string>();
+            version = 4;
+        }
+
+        if (TerritoryHistory.NeedsUpgrade(version))
+        {
+            // v4 and older never stored settled triangles; start with an empty history
+            territories ??= new List<TerritoryRecord>();
             version = CURRENT_VERSION;
         }
     }
@@ -690,6 +725,7 @@ public class PlayerData
                 largestTriangleAreaSqM,
                 totalPointsEarned),
             hasCompletedTutorial);
+        GameManager.Instance.SetTerritoryHistory(TerritoryHistory.FromSaveData(territories));
         MapPOIManager.Instance.SetLocations(poiData);
 
         if (MaxPins < 3)

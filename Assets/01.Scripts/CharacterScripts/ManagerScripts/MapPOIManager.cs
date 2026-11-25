@@ -89,6 +89,7 @@ namespace Mapbox.Examples
 
         Coroutine _settlementRoutine;
         TriangleOverlayController _triangleOverlay;
+        TerritoryHistoryRenderer _territoryRenderer;
         MapHudController _hudController;
         MapBiomeDetector _biomeDetector;
         OnAirSpotManager _spotManager;
@@ -210,6 +211,14 @@ namespace Mapbox.Examples
                 if (_triangleOverlay == null)
                     _triangleOverlay = gameObject.AddComponent<TriangleOverlayController>();
                 _triangleOverlay.Initialize(this, _map);
+            }
+
+            if (_territoryRenderer == null)
+            {
+                _territoryRenderer = gameObject.GetComponent<TerritoryHistoryRenderer>();
+                if (_territoryRenderer == null)
+                    _territoryRenderer = gameObject.AddComponent<TerritoryHistoryRenderer>();
+                _territoryRenderer.Initialize(_map);
             }
 
             if (_hudController == null && GameManager.Instance != null && GameManager.Instance.MapPanel != null)
@@ -803,6 +812,14 @@ namespace Mapbox.Examples
             {
                 GameManager.Instance.AddScore(totalScore);
                 GameManager.Instance.RecordTriangleSettlement(totalScore, _areaScore);
+                if (_locations != null && _locations.Count >= 3)
+                {
+                    GameManager.Instance.RecordTerritory(
+                        _locations[0].x, _locations[0].y,
+                        _locations[1].x, _locations[1].y,
+                        _locations[2].x, _locations[2].y,
+                        totalScore);
+                }
                 GameManager.Instance.MarkSpotsClaimedToday(
                     _locationDatas
                         .Where(x => !string.IsNullOrEmpty(x.ClaimedSpotId))

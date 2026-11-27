@@ -57,6 +57,7 @@ namespace BabinikuGPS.Core
         public const double DefaultMaxSampleAgeSeconds = 30.0;
         public const double DefaultMaxSegmentGapSeconds = 30.0;
         private const double MetersPerSecondToKmh = 3.6;
+        private const double SpeedComparisonEpsilonKmh = 1e-6;
 
         /// <summary>
         /// Uses the median of valid consecutive GPS segment speeds. A short median window
@@ -129,7 +130,7 @@ namespace BabinikuGPS.Core
             if (isMockLocation && !allowMockLocationForDev)
                 return new MovementSafetyResult(false, MovementBlockReason.MockLocationDetected, speed,
                     "모의 위치가 감지되어 핀을 설치할 수 없습니다.");
-            if (IsFinite(maxSpeedKmh) && maxSpeedKmh >= 0.0 && speed > maxSpeedKmh)
+            if (IsFinite(maxSpeedKmh) && maxSpeedKmh >= 0.0 && speed > maxSpeedKmh + SpeedComparisonEpsilonKmh)
                 return new MovementSafetyResult(false, MovementBlockReason.SpeedTooHigh, speed,
                     "이동 속도가 너무 빨라 핀을 설치할 수 없습니다. 잠시 멈춘 뒤 다시 시도해 주세요.");
             return new MovementSafetyResult(true, MovementBlockReason.None, speed, string.Empty);

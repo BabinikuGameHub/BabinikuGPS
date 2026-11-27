@@ -10,7 +10,7 @@ namespace BabinikuGPS.Tests.EditMode
     {
         private const double BaseLat = 37.5665;
         private const double BaseLon = 126.9780;
-        private const double DegLatPerMeter = 1.0 / 111194.9266;
+        private const double DegLatPerMeter = 180.0 / (Math.PI * GeoTriangleMath.EarthRadiusMeters);
 
         [TestCase(4.5, false)]
         [TestCase(12.0, false)]

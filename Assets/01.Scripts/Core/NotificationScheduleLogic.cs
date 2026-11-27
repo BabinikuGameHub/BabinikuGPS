@@ -144,13 +144,13 @@ namespace BabinikuGPS.Core
                 catch (ArgumentOutOfRangeException) { claimUtc = DateTime.MinValue; }
                 TimeSpan elapsed = nowUtc - claimUtc;
                 TimeSpan cap = TimeSpan.FromHours(CafeIdleBonusLogic.MaxAccumulationHours);
-                if (elapsed >= cap)
+                if (elapsed < TimeSpan.Zero || elapsed >= cap)
                     cancel.Add(NotificationType.TipJarFull);
                 else
                 {
                     DateTime fireUtc = claimUtc.Add(cap);
                     DateTime fireLocal = input.NowLocal + (fireUtc - nowUtc);
-                    schedule.Add(Create(NotificationType.TipJarFull, TipJarFullChannelId, "팁 항아리", "팁 항아리가 가득 찼어요", "카페의 팁 항아리를 확인해 보세요.", fireLocal, fireLocal - input.NowLocal));
+                    schedule.Add(Create(NotificationType.TipJarFull, TipJarFullChannelId, "팁 항아리", "팁 항아리가 가득 찼어요", "카페의 팁 항아리를 확인해 보세요.", fireLocal, input.NowLocal));
                 }
             }
 
@@ -160,7 +160,7 @@ namespace BabinikuGPS.Core
             {
                 DateTime newDayTime = input.NowLocal.Date.AddHours(DefaultNewDayHour);
                 if (newDayTime <= input.NowLocal) newDayTime = newDayTime.AddDays(1);
-                schedule.Add(Create(NotificationType.NewDay, NewDayChannelId, "새로운 하루", "새로운 하루가 시작됐어요", "새로운 핀 3개가 준비됐어요", newDayTime, newDayTime - input.NowLocal));
+                schedule.Add(Create(NotificationType.NewDay, NewDayChannelId, "새로운 하루", "새로운 하루가 시작됐어요", "새로운 핀 3개가 준비됐어요", newDayTime, input.NowLocal));
             }
 
             return new NotificationPlan(schedule.ToArray(), cancel.ToArray());

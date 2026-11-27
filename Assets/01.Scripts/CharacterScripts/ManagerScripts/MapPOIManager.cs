@@ -460,6 +460,50 @@ namespace Mapbox.Examples
             return true;
         }
 
+        public bool TryGetDepthPreview(out DailyDepthSettlementSummary summary)
+        {
+            if (!TryGetTriangleMetrics(out TriangleMetrics metrics))
+            {
+                summary = default;
+                return false;
+            }
+
+            summary = EvaluateDepthForCurrentPins(metrics, includeTodayAsSettled: !HasResolvedToday);
+            return true;
+        }
+
+        public DailyObjectiveEvaluation GetDailyObjectivePreview()
+        {
+            TriangleMetrics metrics = TryGetTriangleMetrics(out TriangleMetrics currentMetrics) ? currentMetrics : default;
+            return DailyTriangleDepthLogic.EvaluateDailyObjective(
+                DateTime.Now, BuildDailyTrianglePins(), metrics);
+        }
+
+        private DailyDepthSettlementSummary EvaluateDepthForCurrentPins(TriangleMetrics metrics, bool includeTodayAsSettled)
+        {
+            IReadOnlyList<string> settledDates = GameManager.Instance != null && GameManager.Instance.TerritoryHistory != null
+                ? GameManager.Instance.TerritoryHistory.GetSettledGameDayDates()
+                : Array.Empty<string>();
+            return DailyTriangleDepthLogic.EvaluateSettlementDepth(
+                DateTime.Now, BuildDailyTrianglePins(), metrics, settledDates, includeTodayAsSettled);
+        }
+
+        private DailyTrianglePin[] BuildDailyTrianglePins()
+        {
+            if (_locationDatas == null || _locationDatas.Count == 0)
+                return Array.Empty<DailyTrianglePin>();
+
+            List<DailyTrianglePin> pins = new(_locationDatas.Count);
+            for (int i = 0; i < _locationDatas.Count; i++)
+            {
+                POICharacterData data = _locationDatas[i];
+                if (data == null || data.isDebug)
+                    continue;
+                pins.Add(new DailyTrianglePin((MapBiomeType)data.BiomeType, (OnAirSpotCategory)data.ClaimedSpotCategory));
+            }
+            return pins.ToArray();
+        }
+
         public void CreatePOI(CharacterSO characterSO)
         {
             if (_remainingPin <= 0)
@@ -814,6 +858,7 @@ namespace Mapbox.Examples
                 }
             }
 
+            bool hasResolvedTodayBeforeSettlement = HasResolvedToday;
             if (!isDebug && !GameManager.Instance.CalculateResolve())
             {
                 GameManager.Instance.PopupMessage("이미 오늘 하루치 결산을 했습니다!");
@@ -823,9 +868,13 @@ namespace Mapbox.Examples
             CalculateArea();
 
             PinScoreBreakdown breakdown = EvaluateCurrentPins(_areaScore);
+            DailyDepthSettlementSummary depthSummary = EvaluateDepthForCurrentPins(
+                TryGetTriangleMetrics(out TriangleMetrics settledMetrics) ? settledMetrics : default,
+                includeTodayAsSettled: !hasResolvedTodayBeforeSettlement);
             _areaPlus = breakdown.AreaBonusP;
             _multiplier = breakdown.MultiplierX;
-            int totalScore = breakdown.TotalScore;
+            // M9 shape, daily objective, and weekly milestone rewards are additive to the settled pin score.
+            int totalScore = breakdown.TotalScore + depthSummary.TotalBonusPoints;
 
             if (!_locationDatas.Any(x => x.isDebug))
             {

@@ -7,7 +7,8 @@ namespace BabinikuGPS.Core
     {
         SettleReminder,
         TipJarFull,
-        NewDay
+        NewDay,
+        WeeklyStreakReminder
     }
 
     public readonly struct NotificationPreferences
@@ -16,16 +17,23 @@ namespace BabinikuGPS.Core
         public readonly bool EnableSettleReminder;
         public readonly bool EnableTipJarFull;
         public readonly bool EnableNewDay;
+        public readonly bool EnableWeeklyStreakReminder;
 
         public NotificationPreferences(bool muteAll, bool enableSettleReminder, bool enableTipJarFull, bool enableNewDay)
+            : this(muteAll, enableSettleReminder, enableTipJarFull, enableNewDay, true)
+        {
+        }
+
+        public NotificationPreferences(bool muteAll, bool enableSettleReminder, bool enableTipJarFull, bool enableNewDay, bool enableWeeklyStreakReminder)
         {
             MuteAll = muteAll;
             EnableSettleReminder = enableSettleReminder;
             EnableTipJarFull = enableTipJarFull;
             EnableNewDay = enableNewDay;
+            EnableWeeklyStreakReminder = enableWeeklyStreakReminder;
         }
 
-        public static NotificationPreferences Default => new NotificationPreferences(false, true, true, true);
+        public static NotificationPreferences Default => new NotificationPreferences(false, true, true, true, true);
 
         public bool IsEnabled(NotificationType type)
         {
@@ -34,6 +42,7 @@ namespace BabinikuGPS.Core
                 case NotificationType.SettleReminder: return EnableSettleReminder;
                 case NotificationType.TipJarFull: return EnableTipJarFull;
                 case NotificationType.NewDay: return EnableNewDay;
+                case NotificationType.WeeklyStreakReminder: return EnableWeeklyStreakReminder;
                 default: return false;
             }
         }
@@ -49,10 +58,11 @@ namespace BabinikuGPS.Core
         public readonly NotificationPreferences Preferences;
         public readonly bool PermissionGranted;
         public readonly bool TutorialCompleted;
+        public readonly int SettledDaysThisWeek;
 
         public NotificationScheduleInput(DateTime nowLocal, DateTime nowUtc, bool hasResolvedToday,
             long lastTipJarClaimUtcTicks, int cafeHourlyRate, NotificationPreferences preferences,
-            bool permissionGranted = true, bool tutorialCompleted = true)
+            bool permissionGranted = true, bool tutorialCompleted = true, int settledDaysThisWeek = 0)
         {
             NowLocal = nowLocal;
             NowUtc = nowUtc;
@@ -62,6 +72,7 @@ namespace BabinikuGPS.Core
             Preferences = preferences;
             PermissionGranted = permissionGranted;
             TutorialCompleted = tutorialCompleted;
+            SettledDaysThisWeek = settledDaysThisWeek;
         }
     }
 
@@ -105,13 +116,15 @@ namespace BabinikuGPS.Core
     {
         public const int DefaultSettleReminderHour = 21;
         public const int DefaultNewDayHour = 8;
+        public const int DefaultWeeklyStreakReminderHour = 19;
         public const string SettleReminderChannelId = "settle_reminder";
         public const string TipJarFullChannelId = "tip_jar_full";
         public const string NewDayChannelId = "new_day";
+        public const string WeeklyStreakChannelId = "weekly_streak";
 
         private static readonly NotificationType[] AllTypes =
         {
-            NotificationType.SettleReminder, NotificationType.TipJarFull, NotificationType.NewDay
+            NotificationType.SettleReminder, NotificationType.TipJarFull, NotificationType.NewDay, NotificationType.WeeklyStreakReminder
         };
 
         public static NotificationPlan BuildPlan(NotificationScheduleInput input)
@@ -163,7 +176,25 @@ namespace BabinikuGPS.Core
                 schedule.Add(Create(NotificationType.NewDay, NewDayChannelId, "새로운 하루", "새로운 하루가 시작됐어요", "새로운 핀 3개가 준비됐어요", newDayTime, input.NowLocal));
             }
 
+            DateTime weeklyStreakTime = input.NowLocal.Date.AddHours(DefaultWeeklyStreakReminderHour);
+            int nextMilestone = GetOneDayAwayWeeklyMilestone(input.SettledDaysThisWeek);
+            if (!input.Preferences.IsEnabled(NotificationType.WeeklyStreakReminder) || input.HasResolvedToday || inPreResetWindow || input.NowLocal >= weeklyStreakTime || nextMilestone <= 0)
+                cancel.Add(NotificationType.WeeklyStreakReminder);
+            else
+                schedule.Add(Create(NotificationType.WeeklyStreakReminder, WeeklyStreakChannelId, "주간 연속 정산", "주간 보너스까지 1일!", "오늘 정산하면 이번 주 " + nextMilestone + "일 보너스를 받을 수 있어요.", weeklyStreakTime, input.NowLocal));
+
             return new NotificationPlan(schedule.ToArray(), cancel.ToArray());
+        }
+
+        private static int GetOneDayAwayWeeklyMilestone(int settledDaysThisWeek)
+        {
+            switch (settledDaysThisWeek)
+            {
+                case 2: return 3;
+                case 4: return 5;
+                case 6: return 7;
+                default: return 0;
+            }
         }
 
         private static DateTime NormalizeUtc(DateTime value)

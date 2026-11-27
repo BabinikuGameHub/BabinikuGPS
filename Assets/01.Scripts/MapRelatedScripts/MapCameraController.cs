@@ -464,15 +464,12 @@ public class MapCameraController : MonoBehaviour
             halfDepth = Mathf.Max(halfDepth, Mathf.Abs(Vector3.Dot(offset, yawForward)));
         }
 
-        float halfFovRad = _referenceCamera.fieldOfView * 0.5f * Mathf.Deg2Rad;
-        float tanHalfFov = Mathf.Tan(halfFovRad);
-        float sinPitch = Mathf.Sin(_settlementPitch * Mathf.Deg2Rad);
-        float requiredVertical = halfDepth * sinPitch / Mathf.Max(tanHalfFov, 0.01f);
-        float requiredHorizontal = (halfWidth / Mathf.Max(_referenceCamera.aspect, 0.25f)) / Mathf.Max(tanHalfFov, 0.01f);
-        float requiredDistance = Mathf.Max(requiredVertical, requiredHorizontal) * Mathf.Max(padding, 1.45f);
         float referenceBase = _baseDistance > 0f ? _baseDistance : _baseHeight;
-        float targetZoom = _referenceZoom - Mathf.Log(Mathf.Max(requiredDistance, 1f) / referenceBase, 2f);
-        targetZoom = Mathf.Clamp(targetZoom, _minZoom, _maxZoom);
+        float halfFovRad = _referenceCamera.fieldOfView * 0.5f * Mathf.Deg2Rad;
+        float targetZoom = MapZoomLogic.FitZoomForBounds(
+            halfWidth, halfDepth, _referenceCamera.aspect, Mathf.Tan(halfFovRad),
+            Mathf.Sin(_settlementPitch * Mathf.Deg2Rad), Mathf.Max(padding, 1.45f),
+            referenceBase, _referenceZoom, _minZoom, _maxZoom);
         // 월드 스케일 연출이면 틸트 대신 탑다운으로
         float flyPitch = Mathf.Max(_settlementPitch, PitchForZoom(targetZoom));
 

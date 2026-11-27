@@ -1,0 +1,109 @@
+using System;
+using System.IO;
+using UnityEditor;
+using UnityEditor.Build.Reporting;
+using UnityEngine;
+
+public static class BuildTools
+{
+    private const string DefaultApkPath = "Builds/BabinikuGPS-dev64.apk";
+    private const string MainScenePath = "Assets/00.Scenes/MainScene.unity";
+
+    [MenuItem("BabinikuGPS/Build/Android Dev APK (ARM64)")]
+    public static void BuildAndroidDevApk()
+    {
+        string outputPath = ResolveConfiguredPath();
+        string selectedPath = EditorUtility.SaveFilePanel(
+            "Build Android Development APK", Path.GetDirectoryName(Path.GetFullPath(outputPath)),
+            Path.GetFileName(outputPath), "apk");
+        if (string.IsNullOrEmpty(selectedPath))
+            return;
+
+        bool succeeded = Build(selectedPath, out string error);
+        if (succeeded)
+            EditorUtility.DisplayDialog("Build complete", "Android development APK created at:\n" + Path.GetFullPath(selectedPath), "OK");
+        else
+            EditorUtility.DisplayDialog("Build failed", error, "OK");
+    }
+
+    public static void BuildAndroidDevApkBatch()
+    {
+        int exitCode = 1;
+        try
+        {
+            string outputPath = ResolveConfiguredPath();
+            bool succeeded = Build(outputPath, out string error);
+            if (!succeeded)
+                Debug.LogError("Android development APK build failed: " + error);
+            else
+                exitCode = 0;
+        }
+        catch (Exception exception)
+        {
+            Debug.LogException(exception);
+        }
+
+        EditorApplication.Exit(exitCode);
+    }
+
+    private static string ResolveConfiguredPath()
+    {
+        string outputPath = Environment.GetEnvironmentVariable("BABINIKU_APK_PATH");
+        if (string.IsNullOrWhiteSpace(outputPath))
+            outputPath = Environment.GetEnvironmentVariable("ZZ_APK_PATH");
+        if (string.IsNullOrWhiteSpace(outputPath))
+            outputPath = DefaultApkPath;
+        return Path.GetFullPath(outputPath);
+    }
+
+    private static bool Build(string outputPath, out string error)
+    {
+        error = null;
+        ScriptingImplementation previousBackend = PlayerSettings.GetScriptingBackend(BuildTargetGroup.Android);
+        AndroidArchitecture previousArchitectures = PlayerSettings.Android.targetArchitectures;
+
+        try
+        {
+            outputPath = Path.GetFullPath(outputPath);
+            string directory = Path.GetDirectoryName(outputPath);
+            if (!string.IsNullOrEmpty(directory))
+                Directory.CreateDirectory(directory);
+
+            PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
+            PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARMv7 | AndroidArchitecture.ARM64;
+
+            BuildPlayerOptions options = new BuildPlayerOptions
+            {
+                scenes = new[] { MainScenePath },
+                locationPathName = outputPath,
+                target = BuildTarget.Android,
+                targetGroup = BuildTargetGroup.Android,
+                options = BuildOptions.Development | BuildOptions.ConnectWithProfiler | BuildOptions.AllowDebugging
+            };
+
+            BuildReport report = BuildPipeline.BuildPlayer(options);
+            BuildSummary summary = report.summary;
+            Debug.Log($"Android development APK: {summary.result}; output={summary.outputPath}; " +
+                      $"sizeMB={summary.totalSize / (1024f * 1024f):F1}; errors={summary.totalErrors}; warnings={summary.totalWarnings}");
+
+            if (summary.result != BuildResult.Succeeded)
+            {
+                error = $"Build result: {summary.result}. Errors: {summary.totalErrors}. See the Unity Console for details.";
+                return false;
+            }
+            return true;
+        }
+        catch (Exception exception)
+        {
+            error = exception.ToString();
+            Debug.LogException(exception);
+            return false;
+        }
+        finally
+        {
+            PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, previousBackend);
+            PlayerSettings.Android.targetArchitectures = previousArchitectures;
+            AssetDatabase.SaveAssets();
+        }
+    }
+}

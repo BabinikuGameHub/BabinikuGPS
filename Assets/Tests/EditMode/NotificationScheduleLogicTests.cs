@@ -10,11 +10,12 @@ namespace BabinikuGPS.Tests.EditMode
     {
         private static DateTime Local(int hour, int minute = 0) => new DateTime(2026, 11, 19, hour, minute, 0, DateTimeKind.Unspecified);
         private static NotificationScheduleInput Input(DateTime local, bool resolved = false, long claimTicks = 0,
-            int rate = 30, NotificationPreferences? preferences = null, bool permission = true, bool tutorial = true)
+            int rate = 30, NotificationPreferences? preferences = null, bool permission = true, bool tutorial = true,
+            int settledDaysThisWeek = 0)
         {
             DateTime utc = new DateTime(2026, 11, 19, local.Hour, local.Minute, 0, DateTimeKind.Utc);
             return new NotificationScheduleInput(local, utc, resolved, claimTicks, rate,
-                preferences ?? NotificationPreferences.Default, permission, tutorial);
+                preferences ?? NotificationPreferences.Default, permission, tutorial, settledDaysThisWeek);
         }
 
         private static ScheduledNotification Scheduled(NotificationPlan plan, NotificationType type) =>
@@ -124,6 +125,59 @@ namespace BabinikuGPS.Tests.EditMode
                 Assert.AreEqual(notification.BodyKo, matching.BodyKo);
             }
             Assert.AreEqual("새로운 핀 3개가 준비됐어요", Scheduled(first, NotificationType.NewDay).BodyKo);
+        }
+
+        [TestCase(2, 3)]
+        [TestCase(4, 5)]
+        [TestCase(6, 7)]
+        public void WeeklyStreakReminder_OneDayBeforeMilestone_SchedulesAtNineteenWithKoreanCopy(int settledDays, int expectedNext)
+        {
+            NotificationPlan plan = NotificationScheduleLogic.BuildPlan(Input(Local(18, 59), settledDaysThisWeek: settledDays));
+            ScheduledNotification reminder = Scheduled(plan, NotificationType.WeeklyStreakReminder);
+            Assert.AreEqual(NotificationScheduleLogic.WeeklyStreakChannelId, reminder.ChannelId);
+            Assert.AreEqual("주간 연속 정산", reminder.ChannelNameKo);
+            Assert.AreEqual("주간 보너스까지 1일!", reminder.TitleKo);
+            Assert.AreEqual("오늘 정산하면 이번 주 " + expectedNext + "일 보너스를 받을 수 있어요.", reminder.BodyKo);
+            Assert.AreEqual(Local(19), reminder.FireTimeLocal);
+            Assert.AreEqual(TimeSpan.FromMinutes(1), reminder.DelayFromNow);
+        }
+
+        [TestCase(0)]
+        [TestCase(1)]
+        [TestCase(3)]
+        [TestCase(5)]
+        [TestCase(7)]
+        public void WeeklyStreakReminder_NotOneDayBeforeMilestone_Cancels(int settledDays)
+        {
+            IsCancelled(NotificationScheduleLogic.BuildPlan(Input(Local(10), settledDaysThisWeek: settledDays)),
+                NotificationType.WeeklyStreakReminder);
+        }
+
+        [TestCase(19)]
+        [TestCase(20)]
+        [TestCase(0)]
+        [TestCase(3)]
+        public void WeeklyStreakReminder_AtOrAfterNineteenOrPreReset_Cancels(int hour)
+        {
+            IsCancelled(NotificationScheduleLogic.BuildPlan(Input(Local(hour), settledDaysThisWeek: 2)),
+                NotificationType.WeeklyStreakReminder);
+        }
+
+        [Test]
+        public void WeeklyStreakReminder_WhenResolvedOrDisabledInPreferences_Cancels()
+        {
+            IsCancelled(NotificationScheduleLogic.BuildPlan(Input(Local(10), resolved: true, settledDaysThisWeek: 4)),
+                NotificationType.WeeklyStreakReminder);
+
+            NotificationPreferences disabled = new NotificationPreferences(false, true, true, true, false);
+            Assert.IsFalse(disabled.IsEnabled(NotificationType.WeeklyStreakReminder));
+            IsCancelled(NotificationScheduleLogic.BuildPlan(Input(Local(10), preferences: disabled, settledDaysThisWeek: 4)),
+                NotificationType.WeeklyStreakReminder);
+
+            // 4-arg constructor keeps WeeklyStreakReminder enabled by default for backwards compatibility.
+            NotificationPreferences legacyFourArg = new NotificationPreferences(false, true, true, true);
+            Assert.IsTrue(legacyFourArg.EnableWeeklyStreakReminder);
+            Assert.IsTrue(legacyFourArg.IsEnabled(NotificationType.WeeklyStreakReminder));
         }
     }
 }

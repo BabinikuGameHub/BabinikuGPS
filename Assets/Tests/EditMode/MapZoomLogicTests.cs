@@ -1,3 +1,4 @@
+using System;
 using BabinikuGPS.Core;
 using NUnit.Framework;
 
@@ -112,6 +113,40 @@ namespace BabinikuGPS.Tests.EditMode
             Assert.AreEqual(0.3f, MapZoomLogic.NearClipForDistance(115f), 1e-4f);
             Assert.Greater(MapZoomLogic.NearClipForDistance(3_000_000f), 1000f);
             Assert.Less(MapZoomLogic.NearClipForDistance(3_000_000f), 3_000_000f);
+        }
+
+        [TestCase(150d, 100d, 17f)]
+        [TestCase(15000d, 10000d, 10f)]
+        [TestCase(2000000d, 1200000d, 3f)]
+        public void FitZoom_CoversStreetCityAndWorldScaleBounds(double halfWidth, double halfDepth, float expectedAtOrBelowZoom)
+        {
+            double tanHalfFov = Math.Tan(55d * Math.PI / 360d);
+            double sinPitch = Math.Sin(72d * Math.PI / 180d);
+            const double aspect = 1.7d;
+            const double padding = 1.45d;
+            float zoom = MapZoomLogic.FitZoomForBounds(
+                halfWidth, halfDepth, aspect, tanHalfFov, sinPitch, padding,
+                referenceDistance: 115d, referenceZoom: 17d, minZoom: 2d, maxZoom: 18.5d);
+
+            Assert.That(zoom, Is.LessThanOrEqualTo(expectedAtOrBelowZoom));
+            Assert.That(zoom, Is.InRange(2f, 18.5f));
+            double requiredDistance = Math.Max(
+                halfDepth * sinPitch / tanHalfFov,
+                halfWidth / (aspect * tanHalfFov)) * padding;
+            double actualDistance = 115d * Math.Pow(2d, 17d - zoom);
+            Assert.That(actualDistance, Is.GreaterThanOrEqualTo(requiredDistance - Math.Max(1d, requiredDistance * 1e-6d)));
+        }
+
+        [Test]
+        public void FitZoom_ClampsInvalidAndExtremeBoundsSafely()
+        {
+            float empty = MapZoomLogic.FitZoomForBounds(0d, 0d, 1.7, 0.52, 0.95, 1.45, 115d, 17d, 2d, 18.5d);
+            float huge = MapZoomLogic.FitZoomForBounds(double.MaxValue, double.MaxValue, 1.7, 0.52, 0.95, 1.45, 115d, 17d, 2d, 18.5d);
+            float invalid = MapZoomLogic.FitZoomForBounds(double.NaN, double.PositiveInfinity, 1.7, 0.52, 0.95, 1.45, 115d, 17d, 2d, 18.5d);
+
+            Assert.That(empty, Is.InRange(2f, 18.5f));
+            Assert.AreEqual(2f, huge, 1e-6f);
+            Assert.That(invalid, Is.InRange(2f, 18.5f));
         }
     }
 }

@@ -82,5 +82,70 @@ namespace BabinikuGPS.Tests.EditMode
             Assert.AreEqual(1, DailyTriangleDepthLogic.EvaluateWeeklyStreak(new List<string> { "2026-11-22" }, new DateTime(2026, 11, 23, 3, 30, 0)).SettledDaysThisWeek);
             Assert.AreEqual(1, DailyTriangleDepthLogic.EvaluateWeeklyStreak(new List<string> { "2026-11-23" }, new DateTime(2026, 11, 23, 4, 0, 0)).SettledDaysThisWeek);
         }
+
+        [Test] public void EvaluateSettlementDepth_SumsShapeObjectiveAndStreakWhenIncludingToday()
+        {
+            // Find a day whose daily objective is BalancedShape so our near-equilateral triangle completes it.
+            DateTime wednesday = new DateTime(2026, 11, 25, 14, 0, 0); // Wed of 2026-11-23..29 week
+            DailyObjectiveDefinition obj = DailyTriangleDepthLogic.GetDailyObjective(wednesday);
+            // Provide pins that satisfy every possible pin-based objective as well as BalancedShape.
+            DailyTrianglePin[] allPins =
+            {
+                new DailyTrianglePin(MapBiomeType.Waterfront, OnAirSpotCategory.Station),
+                new DailyTrianglePin(MapBiomeType.Nature, OnAirSpotCategory.Landmark)
+            };
+            TriangleMetrics equilateral = Triangle(10, 10, 10);
+            var priorDates = new List<string> { "2026-11-23", "2026-11-24" };
+
+            DailyDepthSettlementSummary previewWithToday = DailyTriangleDepthLogic.EvaluateSettlementDepth(
+                wednesday, allPins, equilateral, priorDates, includeTodayAsSettled: true);
+
+            Assert.AreEqual(DailyTriangleDepthLogic.NearEquilateralBonusP, previewWithToday.ShapeBonus.RewardPoints);
+            Assert.IsTrue(previewWithToday.DailyObjective.IsCompleted);
+            Assert.AreEqual(obj.RewardPoints, previewWithToday.DailyObjective.RewardPoints);
+            Assert.AreEqual(3, previewWithToday.WeeklyStreak.SettledDaysThisWeek);
+            Assert.AreEqual(DailyTriangleDepthLogic.ThreeDayStreakBonusP, previewWithToday.WeeklyStreak.MilestoneRewardPoints);
+            Assert.AreEqual(
+                DailyTriangleDepthLogic.NearEquilateralBonusP + obj.RewardPoints + DailyTriangleDepthLogic.ThreeDayStreakBonusP,
+                previewWithToday.TotalBonusPoints);
+            // Input list was not mutated.
+            Assert.AreEqual(2, priorDates.Count);
+
+            // Without includeTodayAsSettled, prior dates remain 2 and streak reward is 0.
+            DailyDepthSettlementSummary withoutToday = DailyTriangleDepthLogic.EvaluateSettlementDepth(
+                wednesday, allPins, equilateral, priorDates, includeTodayAsSettled: false);
+            Assert.AreEqual(2, withoutToday.WeeklyStreak.SettledDaysThisWeek);
+            Assert.AreEqual(0, withoutToday.WeeklyStreak.MilestoneRewardPoints);
+            Assert.AreEqual(
+                DailyTriangleDepthLogic.NearEquilateralBonusP + obj.RewardPoints,
+                withoutToday.TotalBonusPoints);
+        }
+
+        [Test] public void EvaluateSettlementDepth_DoesNotDoubleCountTodayAndRespectsPreResetBoundary()
+        {
+            // 2026-11-26 02:30 local belongs to game day 2026-11-25 (Wednesday).
+            DateTime preReset = new DateTime(2026, 11, 26, 2, 30, 0);
+            var alreadySettled = new List<string> { "2026-11-23", "2026-11-24", "2026-11-25" };
+            TriangleMetrics flat = Triangle(10, 10, 4);
+
+            DailyDepthSettlementSummary summary = DailyTriangleDepthLogic.EvaluateSettlementDepth(
+                preReset, Array.Empty<DailyTrianglePin>(), flat, alreadySettled, includeTodayAsSettled: true);
+
+            Assert.AreEqual(0, summary.ShapeBonus.RewardPoints);
+            Assert.IsFalse(summary.DailyObjective.IsCompleted);
+            Assert.AreEqual(3, summary.WeeklyStreak.SettledDaysThisWeek);
+            Assert.AreEqual(DailyTriangleDepthLogic.ThreeDayStreakBonusP, summary.WeeklyStreak.MilestoneRewardPoints);
+            Assert.AreEqual(DailyTriangleDepthLogic.ThreeDayStreakBonusP, summary.TotalBonusPoints);
+        }
+
+        [Test] public void EvaluateSettlementDepth_HandlesNullSettledDates()
+        {
+            DateTime day = new DateTime(2026, 11, 23, 12, 0, 0);
+            DailyDepthSettlementSummary summary = DailyTriangleDepthLogic.EvaluateSettlementDepth(
+                day, null, Triangle(10, 10, 10), null, includeTodayAsSettled: true);
+            Assert.AreEqual(1, summary.WeeklyStreak.SettledDaysThisWeek);
+            Assert.AreEqual(0, summary.WeeklyStreak.MilestoneRewardPoints);
+            Assert.AreEqual(DailyTriangleDepthLogic.NearEquilateralBonusP, summary.TotalBonusPoints);
+        }
     }
 }

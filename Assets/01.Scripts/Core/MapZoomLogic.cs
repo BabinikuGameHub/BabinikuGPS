@@ -109,6 +109,53 @@ namespace BabinikuGPS.Core
             return Math.Max(0.3f, cameraDistance * 0.002f);
         }
 
+        /// <summary>
+        /// Returns the zoom needed to fit yaw-projected half-bounds in the camera view. Inputs use
+        /// double precision so large Mercator/world-scale spans don't overflow during the fit math.
+        /// </summary>
+        public static float FitZoomForBounds(
+            double halfWidth, double halfDepth, double aspect, double tanHalfFov, double sinPitch,
+            double padding, double referenceDistance, double referenceZoom, double minZoom, double maxZoom)
+        {
+            halfWidth = NonNegativeFiniteOrMax(halfWidth);
+            halfDepth = NonNegativeFiniteOrMax(halfDepth);
+            aspect = PositiveFiniteOr(aspect, 0.25d);
+            tanHalfFov = PositiveFiniteOr(tanHalfFov, 0.01d);
+            sinPitch = double.IsNaN(sinPitch) || double.IsInfinity(sinPitch)
+                ? 0d : Math.Max(0d, Math.Min(1d, sinPitch));
+            padding = PositiveFiniteOr(padding, 1d);
+            referenceDistance = PositiveFiniteOr(referenceDistance, 1d);
+            referenceZoom = double.IsNaN(referenceZoom) || double.IsInfinity(referenceZoom) ? 0d : referenceZoom;
+            if (double.IsNaN(minZoom) || double.IsInfinity(minZoom)) minZoom = MinZoom;
+            if (double.IsNaN(maxZoom) || double.IsInfinity(maxZoom)) maxZoom = MaxZoom;
+            if (minZoom > maxZoom)
+            {
+                double swap = minZoom;
+                minZoom = maxZoom;
+                maxZoom = swap;
+            }
+
+            double verticalDistance = halfDepth * sinPitch / tanHalfFov;
+            double horizontalDistance = halfWidth / (aspect * tanHalfFov);
+            double requiredDistance = Math.Max(1d, Math.Max(verticalDistance, horizontalDistance) * padding);
+            double zoom = referenceZoom - Math.Log(requiredDistance / referenceDistance, 2d);
+
+            if (double.IsNaN(zoom))
+                zoom = minZoom;
+            return (float)Math.Max(minZoom, Math.Min(maxZoom, zoom));
+        }
+
+        private static double NonNegativeFiniteOrMax(double value)
+        {
+            if (double.IsNaN(value) || value < 0d) return 0d;
+            return double.IsPositiveInfinity(value) ? double.MaxValue : value;
+        }
+
+        private static double PositiveFiniteOr(double value, double fallback)
+        {
+            return value <= 0d || double.IsNaN(value) || double.IsInfinity(value) ? fallback : value;
+        }
+
         public static float WrapDegrees(float degrees)
         {
             float d = degrees % 360f;

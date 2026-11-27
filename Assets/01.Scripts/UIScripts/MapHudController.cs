@@ -32,6 +32,8 @@ public class MapHudController : MonoBehaviour
     private TextMeshProUGUI _previewTitleText;
     private TextMeshProUGUI _previewDetailText;
     private TextMeshProUGUI _previewWarningText;
+    private GameObject _dailyObjectiveGo;
+    private TextMeshProUGUI _dailyObjectiveText;
 
     private GameObject _envBannerGo;
     private Image _envBannerBg;
@@ -52,6 +54,7 @@ public class MapHudController : MonoBehaviour
     private float _nextGpsPollTime;
     private float _nextEnvRefreshTime;
     private float _nextCountdownRefreshTime;
+    private float _nextObjectiveRefreshTime;
 
     public void Initialize(MapPOIManager poiManager)
     {
@@ -132,6 +135,12 @@ public class MapHudController : MonoBehaviour
         {
             _nextEnvRefreshTime = Time.unscaledTime + 1.0f;
             UpdateEnvBanner();
+        }
+
+        if (Time.unscaledTime >= _nextObjectiveRefreshTime)
+        {
+            _nextObjectiveRefreshTime = Time.unscaledTime + 30f;
+            UpdateDailyObjectiveBanner();
         }
 
         if (_poiManager != null && _poiManager.HasResolvedToday && Time.unscaledTime >= _nextCountdownRefreshTime)
@@ -273,6 +282,22 @@ public class MapHudController : MonoBehaviour
         envTxtRt.offsetMin = new Vector2(14f, 4f);
         envTxtRt.offsetMax = new Vector2(-14f, -4f);
 
+        _dailyObjectiveGo = UiStyleHelper.CreatePanel(
+            "DailyObjectiveBanner", stackGo.transform,
+            new Color(0.20f, 0.25f, 0.18f, 0.90f), raycastTarget: false);
+        _dailyObjectiveGo.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 42f);
+        _dailyObjectiveText = UiStyleHelper.CreateText(
+            "DailyObjectiveText", _dailyObjectiveGo.transform, string.Empty, 19f,
+            new Color(0.95f, 0.94f, 0.80f, 1f), TextAlignmentOptions.Center);
+        _dailyObjectiveText.enableAutoSizing = true;
+        _dailyObjectiveText.fontSizeMin = 13f;
+        _dailyObjectiveText.fontSizeMax = 20f;
+        RectTransform objectiveTextRt = _dailyObjectiveText.rectTransform;
+        objectiveTextRt.anchorMin = Vector2.zero;
+        objectiveTextRt.anchorMax = Vector2.one;
+        objectiveTextRt.offsetMin = new Vector2(12f, 3f);
+        objectiveTextRt.offsetMax = new Vector2(-12f, -3f);
+
         // Triangle / score preview card
         _previewCardGo = UiStyleHelper.CreatePanel(
             "TrianglePreviewCard",
@@ -382,6 +407,8 @@ public class MapHudController : MonoBehaviour
         if (_poiManager == null || _previewCardGo == null)
             return;
 
+        UpdateDailyObjectiveBanner();
+
         int pinCount = _poiManager.PinCount;
         bool settled = _poiManager.HasResolvedToday;
         bool canRecall = _poiManager.CanRecallPins;
@@ -405,13 +432,19 @@ public class MapHudController : MonoBehaviour
             PlayerLifetimeRecords records = GameManager.Instance != null ? GameManager.Instance.LifetimeRecords : null;
             if (records != null && records.BestSingleDayScore > 0)
             {
-                _previewDetailText.text = $"최고 기록 {records.BestSingleDayScore:N0}점 · 최대 면적 {records.LargestTriangleAreaSqM:N0}m2";
+                string depthTag = _poiManager.TryGetDepthPreview(out DailyDepthSettlementSummary settledDepth)
+                    ? BuildDepthBonusTag(settledDepth)
+                    : string.Empty;
+                _previewDetailText.text = $"최고 기록 {records.BestSingleDayScore:N0}점 · 최대 면적 {records.LargestTriangleAreaSqM:N0}m2{depthTag}";
                 _previewDetailText.gameObject.SetActive(true);
             }
             else if (_poiManager.TryGetScorePreview(out TriangleMetrics settledMetrics, out PinScoreBreakdown settledBreakdown))
             {
+                string depthTag = _poiManager.TryGetDepthPreview(out DailyDepthSettlementSummary settledDepth)
+                    ? BuildDepthBonusTag(settledDepth)
+                    : string.Empty;
                 _previewDetailText.text =
-                    $"오늘 삼각형 {settledMetrics.AreaSqM:N0}m2 · 획득 {settledBreakdown.TotalScore:N0}점";
+                    $"오늘 삼각형 {settledMetrics.AreaSqM:N0}m2 · 획득 {(settledBreakdown.TotalScore + settledDepth.TotalBonusPoints):N0}점{depthTag}";
                 _previewDetailText.gameObject.SetActive(true);
             }
             else
@@ -456,9 +489,16 @@ public class MapHudController : MonoBehaviour
 
             _poiManager.GetCurrentPinBonusSummary(out int biomeMatchCount, out int spotCount, out _);
             string bonusTag = BuildBonusSummaryTag(biomeMatchCount, spotCount);
+            int depthBonus = 0;
+            if (_poiManager.TryGetDepthPreview(out DailyDepthSettlementSummary depth))
+            {
+                depthBonus = depth.TotalBonusPoints;
+                bonusTag += BuildDepthBonusTag(depth);
+            }
 
             _previewDetailText.text =
                 $"넓이 {metrics.AreaSqM:N0}m2 (+{breakdown.AreaBonusRounded:N0}) x {breakdown.MultiplierX:0.##} · 변 {metrics.SideAB:0}/{metrics.SideBC:0}/{metrics.SideCA:0}m{bonusTag}";
+            _previewTitleText.text = $"예상 점수 {(breakdown.TotalScore + depthBonus):N0}점";
             _previewDetailText.gameObject.SetActive(true);
 
             _previewWarningText.gameObject.SetActive(isSliver);
@@ -472,6 +512,28 @@ public class MapHudController : MonoBehaviour
 
         UpdateResolveButtonVisual(pinCount, settled, isSliver);
         UpdateEnvBanner();
+    }
+
+    private void UpdateDailyObjectiveBanner()
+    {
+        if (_dailyObjectiveGo == null || _dailyObjectiveText == null || _poiManager == null)
+            return;
+        DailyObjectiveEvaluation objective = _poiManager.GetDailyObjectivePreview();
+        string prefix = objective.IsCompleted ? "달성! " : "오늘 목표: ";
+        _dailyObjectiveText.text = $"{prefix}{objective.Objective.TitleKo} (+{objective.Objective.RewardPoints:N0}P)";
+        _dailyObjectiveGo.GetComponent<Image>().color = objective.IsCompleted
+            ? new Color(0.18f, 0.42f, 0.29f, 0.96f)
+            : new Color(0.20f, 0.25f, 0.18f, 0.90f);
+        _dailyObjectiveText.color = objective.IsCompleted
+            ? new Color(0.74f, 1.00f, 0.78f, 1f)
+            : new Color(0.95f, 0.94f, 0.80f, 1f);
+    }
+
+    private static string BuildDepthBonusTag(DailyDepthSettlementSummary summary)
+    {
+        if (summary.TotalBonusPoints <= 0)
+            return $" [이번 주 {summary.WeeklyStreak.SettledDaysThisWeek}일]";
+        return $" [모양+{summary.ShapeBonus.RewardPoints:N0} · 목표+{summary.DailyObjective.RewardPoints:N0} · 주간+{summary.WeeklyStreak.MilestoneRewardPoints:N0}]";
     }
 
     private static string BuildBonusSummaryTag(int biomeMatchCount, int spotCount)

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace BabinikuGPS.Core
 {
@@ -141,6 +142,58 @@ namespace BabinikuGPS.Core
             if (cameraDistance <= 0.0)
                 return false;
             return extentWorldUnits / cameraDistance < minScreenFraction;
+        }
+
+        /// <summary>Formats a local timestamp into its game-day date string aligned to the 04:00 daily reset boundary.</summary>
+        public static string FormatGameDayDate(DateTime localTime)
+        {
+            return DailyResetSchedule.GetLatestResetBoundary(localTime).Date
+                .ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>Returns distinct settled game-day dates ("yyyy-MM-dd") from this history.</summary>
+        public List<string> GetSettledGameDayDates()
+        {
+            return ExtractSettledGameDayDates(_records);
+        }
+
+        /// <summary>
+        /// Extracts distinct "yyyy-MM-dd" game-day date strings from territory records.
+        /// Date-only "yyyy-MM-dd" values are kept as game-day dates; full timestamps are aligned via <see cref="DailyResetSchedule.GetLatestResetBoundary"/>.
+        /// </summary>
+        public static List<string> ExtractSettledGameDayDates(IReadOnlyList<TerritoryRecord> records)
+        {
+            List<string> result = new List<string>();
+            if (records == null || records.Count == 0)
+                return result;
+
+            HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < records.Count; i++)
+            {
+                TerritoryRecord record = records[i];
+                if (record == null || string.IsNullOrWhiteSpace(record.SettledOn))
+                    continue;
+
+                string raw = record.SettledOn.Trim();
+                string normalized;
+                if (DateTime.TryParseExact(raw, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime dateOnly))
+                {
+                    normalized = dateOnly.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                }
+                else if (DateTime.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime timestamp))
+                {
+                    normalized = FormatGameDayDate(timestamp);
+                }
+                else
+                {
+                    continue;
+                }
+
+                if (seen.Add(normalized))
+                    result.Add(normalized);
+            }
+
+            return result;
         }
 
         private static bool IsValidCorner(double lat, double lon)

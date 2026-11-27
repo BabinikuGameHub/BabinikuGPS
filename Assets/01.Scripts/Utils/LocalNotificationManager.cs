@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using BabinikuGPS.Core;
 using Mapbox.Examples;
 using UnityEngine;
@@ -124,6 +125,10 @@ public class LocalNotificationManager : MonoBehaviour
         bool hasResolvedToday = MapPOIManager.Instance != null
             ? MapPOIManager.Instance.HasResolvedToday
             : GameManager.Instance.GetResolveNum() <= 0;
+        IReadOnlyList<string> settledDates = GameManager.Instance.TerritoryHistory != null
+            ? GameManager.Instance.TerritoryHistory.GetSettledGameDayDates()
+            : Array.Empty<string>();
+        int settledDaysThisWeek = DailyTriangleDepthLogic.EvaluateWeeklyStreak(settledDates, DateTime.Now).SettledDaysThisWeek;
 
         NotificationScheduleInput input = new NotificationScheduleInput(
             DateTime.Now,
@@ -133,7 +138,8 @@ public class LocalNotificationManager : MonoBehaviour
             GameManager.Instance.GetCafeHourlyRate(),
             Preferences,
             _backend.HasPermission(),
-            GameManager.Instance.HasCompletedTutorial);
+            GameManager.Instance.HasCompletedTutorial,
+            settledDaysThisWeek);
 
         NotificationPlan plan = NotificationScheduleLogic.BuildPlan(input);
 
@@ -205,6 +211,7 @@ public class LocalNotificationManager : MonoBehaviour
             RegisterChannel(NotificationScheduleLogic.SettleReminderChannelId, "정산 알림", "오늘의 삼각형 정산 리마인더");
             RegisterChannel(NotificationScheduleLogic.TipJarFullChannelId, "팁 항아리", "카페 팁 항아리 가득 참 알림");
             RegisterChannel(NotificationScheduleLogic.NewDayChannelId, "새로운 하루", "일일 핀 초기화 알림");
+            RegisterChannel(NotificationScheduleLogic.WeeklyStreakChannelId, "주간 연속 정산", "주간 연속 정산 보너스 알림");
             _channelsRegistered = true;
         }
 

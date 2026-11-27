@@ -65,6 +65,25 @@ namespace BabinikuGPS.Core
         { SettledDaysThisWeek = settledDaysThisWeek; NextMilestoneDays = nextMilestoneDays; MilestoneRewardPoints = milestoneRewardPoints; StatusTextKo = statusTextKo ?? string.Empty; }
     }
 
+    public readonly struct DailyDepthSettlementSummary
+    {
+        public readonly ShapeBonusEvaluation ShapeBonus;
+        public readonly DailyObjectiveEvaluation DailyObjective;
+        public readonly WeeklyStreakEvaluation WeeklyStreak;
+        public readonly int TotalBonusPoints;
+
+        public DailyDepthSettlementSummary(
+            ShapeBonusEvaluation shapeBonus,
+            DailyObjectiveEvaluation dailyObjective,
+            WeeklyStreakEvaluation weeklyStreak)
+        {
+            ShapeBonus = shapeBonus;
+            DailyObjective = dailyObjective;
+            WeeklyStreak = weeklyStreak;
+            TotalBonusPoints = shapeBonus.RewardPoints + dailyObjective.RewardPoints + weeklyStreak.MilestoneRewardPoints;
+        }
+    }
+
     /// <summary>Pure C# daily triangle shape, objective and weekly streak reward rules.</summary>
     public static class DailyTriangleDepthLogic
     {
@@ -176,6 +195,37 @@ namespace BabinikuGPS.Core
             int next = count < 3 ? 3 : count < 5 ? 5 : count < 7 ? 7 : 0;
             string status = next == 0 ? "이번 주 주간 보너스를 모두 달성했어요" : "이번 주 정산 " + count + "일 · " + next + "일 달성까지";
             return new WeeklyStreakEvaluation(count, next, reward, status);
+        }
+
+        public static DailyDepthSettlementSummary EvaluateSettlementDepth(
+            DateTime nowLocal,
+            IReadOnlyList<DailyTrianglePin> pins,
+            TriangleMetrics metrics,
+            IReadOnlyList<string> settledGameDayDates,
+            bool includeTodayAsSettled)
+        {
+            ShapeBonusEvaluation shapeBonus = EvaluateShapeBonus(metrics);
+            DailyObjectiveEvaluation dailyObjective = EvaluateDailyObjective(nowLocal, pins, metrics);
+
+            IReadOnlyList<string> datesForStreak = settledGameDayDates;
+            if (includeTodayAsSettled)
+            {
+                string todayGameDay = DailyResetSchedule.GetLatestResetBoundary(nowLocal).Date
+                    .ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                List<string> combined = settledGameDayDates != null
+                    ? new List<string>(settledGameDayDates.Count + 1)
+                    : new List<string>(1);
+                if (settledGameDayDates != null)
+                {
+                    for (int i = 0; i < settledGameDayDates.Count; i++)
+                        combined.Add(settledGameDayDates[i]);
+                }
+                combined.Add(todayGameDay);
+                datesForStreak = combined;
+            }
+
+            WeeklyStreakEvaluation weeklyStreak = EvaluateWeeklyStreak(datesForStreak, nowLocal);
+            return new DailyDepthSettlementSummary(shapeBonus, dailyObjective, weeklyStreak);
         }
 
         private static DailyObjectiveDefinition GetDefinition(DailyTriangleObjectiveType type)

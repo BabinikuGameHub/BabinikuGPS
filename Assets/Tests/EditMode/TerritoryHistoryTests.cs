@@ -152,5 +152,46 @@ namespace BabinikuGPS.Tests.EditMode
             Assert.IsFalse(TerritoryHistory.ShouldDrawAsDot(500.0, 2000.0, 0.02));
             Assert.IsFalse(TerritoryHistory.ShouldDrawAsDot(500.0, 0.0, 0.02));
         }
+
+        [Test]
+        public void FormatGameDayDate_AlignsToFourAmResetBoundary()
+        {
+            Assert.AreEqual("2026-11-25", TerritoryHistory.FormatGameDayDate(new System.DateTime(2026, 11, 25, 22, 0, 0)));
+            Assert.AreEqual("2026-11-25", TerritoryHistory.FormatGameDayDate(new System.DateTime(2026, 11, 26, 3, 59, 0)));
+            Assert.AreEqual("2026-11-26", TerritoryHistory.FormatGameDayDate(new System.DateTime(2026, 11, 26, 4, 0, 0)));
+        }
+
+        [Test]
+        public void GetSettledGameDayDates_ExtractsDistinctValidDatesAndAlignsTimestamps()
+        {
+            TerritoryHistory history = new TerritoryHistory();
+            AddSeoulTriangle(history, "2026-11-23");
+            AddSeoulTriangle(history, "2026-11-23"); // duplicate
+            AddSeoulTriangle(history, "2026-11-24");
+            AddSeoulTriangle(history, "2026-11-25T02:30:00"); // pre-04:00 belongs to 2026-11-24
+            AddSeoulTriangle(history, "2026-11-25T04:00:00"); // at 04:00 belongs to 2026-11-25
+            AddSeoulTriangle(history, "");
+            AddSeoulTriangle(history, "invalid-date");
+
+            List<string> dates = history.GetSettledGameDayDates();
+            CollectionAssert.AreEqual(new[] { "2026-11-23", "2026-11-24", "2026-11-25" }, dates);
+        }
+
+        [Test]
+        public void ExtractSettledGameDayDates_HandlesNullEmptyAndNullElements()
+        {
+            CollectionAssert.IsEmpty(TerritoryHistory.ExtractSettledGameDayDates(null));
+            CollectionAssert.IsEmpty(TerritoryHistory.ExtractSettledGameDayDates(new List<TerritoryRecord>()));
+
+            List<TerritoryRecord> records = new List<TerritoryRecord>
+            {
+                null,
+                new TerritoryRecord { SettledOn = null },
+                new TerritoryRecord { SettledOn = "  " },
+                new TerritoryRecord { SettledOn = " 2026-11-24 " },
+                new TerritoryRecord { SettledOn = "2026-11-24" }
+            };
+            CollectionAssert.AreEqual(new[] { "2026-11-24" }, TerritoryHistory.ExtractSettledGameDayDates(records));
+        }
     }
 }

@@ -385,6 +385,7 @@ namespace Mapbox.Examples
             _sliverWarningAcknowledged = false;
             SyncRemainingPinCount();
             GameManager.Instance.SaveProgress();
+            LocalNotificationManager.Instance?.RefreshSchedule();
             NotifyPinsChanged();
             return true;
         }
@@ -413,6 +414,7 @@ namespace Mapbox.Examples
 
             SyncRemainingPinCount();
             GameManager.Instance.SaveProgress();
+            LocalNotificationManager.Instance?.RefreshSchedule();
             NotifyPinsChanged();
             return true;
         }
@@ -473,6 +475,16 @@ namespace Mapbox.Examples
             }
 
             EnsureUiAndOverlayControllers();
+
+            MovementSafetyResult safety = MovementSafetyTracker.EnsureInstance().EvaluateCurrentSafety();
+            if (!safety.CanPlacePin)
+            {
+                if (_hudController != null)
+                    _hudController.ShowSafetyNotice(safety.KoreanMessage);
+                else
+                    GameManager.Instance.PopupMessage(safety.KoreanMessage);
+                return;
+            }
 
             // 캐릭터가 서 있는 (필터링된) 위치에 핀을 꽂는다. 원본 GPS는 지터가 커서 캐릭터와 어긋남
             Vector2d currentLocation = PlayerLocationFollower.Instance != null && PlayerLocationFollower.Instance.HasFix
@@ -543,6 +555,7 @@ namespace Mapbox.Examples
             SyncRemainingPinCount();
 
             GameManager.Instance.SaveProgress();
+            LocalNotificationManager.Instance?.RefreshSchedule();
             NotifyPinsChanged();
 
             AudioManager.Instance?.PlayPinDrop();
@@ -837,6 +850,7 @@ namespace Mapbox.Examples
             GameManager.Instance.PopupMessage(totalScore, breakdown.BaseAreaRounded, breakdown.AreaBonusRounded, breakdown.MultiplierX);
 
             GameManager.Instance.SaveProgress();
+            LocalNotificationManager.Instance?.RefreshSchedule();
             NotifyPinsChanged();
         }
 

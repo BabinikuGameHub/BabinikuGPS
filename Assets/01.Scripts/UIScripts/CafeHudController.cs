@@ -24,6 +24,8 @@ public class CafeHudController : MonoBehaviour
     private TextMeshProUGUI _claimButtonLabel;
     private Button _muteButton;
     private TextMeshProUGUI _muteButtonLabel;
+    private Button _notifMuteButton;
+    private TextMeshProUGUI _notifMuteButtonLabel;
 
     private float _nextRefreshTime;
 
@@ -49,6 +51,7 @@ public class CafeHudController : MonoBehaviour
         SubscribeEvents();
         RefreshTipJar();
         RefreshMuteButton();
+        RefreshNotifMuteButton();
     }
 
     private void Awake()
@@ -63,6 +66,7 @@ public class CafeHudController : MonoBehaviour
         SubscribeEvents();
         RefreshTipJar();
         RefreshMuteButton();
+        RefreshNotifMuteButton();
     }
 
     private void OnDisable()
@@ -91,6 +95,12 @@ public class CafeHudController : MonoBehaviour
             AudioManager.Instance.MuteChanged -= OnMuteChanged;
             AudioManager.Instance.MuteChanged += OnMuteChanged;
         }
+
+        if (LocalNotificationManager.Instance != null)
+        {
+            LocalNotificationManager.Instance.PreferencesChanged -= OnNotifPreferencesChanged;
+            LocalNotificationManager.Instance.PreferencesChanged += OnNotifPreferencesChanged;
+        }
     }
 
     private void UnsubscribeEvents()
@@ -100,6 +110,9 @@ public class CafeHudController : MonoBehaviour
 
         if (AudioManager.Instance != null)
             AudioManager.Instance.MuteChanged -= OnMuteChanged;
+
+        if (LocalNotificationManager.Instance != null)
+            LocalNotificationManager.Instance.PreferencesChanged -= OnNotifPreferencesChanged;
     }
 
     private void Update()
@@ -213,6 +226,23 @@ public class CafeHudController : MonoBehaviour
         LayoutElement muteLe = _muteButton.gameObject.AddComponent<LayoutElement>();
         muteLe.minWidth = 115f;
         muteLe.preferredWidth = 124f;
+
+        // Notification mute button
+        _notifMuteButton = UiStyleHelper.CreateButton(
+            "NotifToggleButton",
+            _tipCardGo.transform,
+            "알림 ON",
+            new Color(0.18f, 0.25f, 0.36f, 0.92f),
+            Color.white,
+            19f,
+            OnNotifMuteClicked,
+            out _notifMuteButtonLabel);
+        _notifMuteButtonLabel.enableAutoSizing = true;
+        _notifMuteButtonLabel.fontSizeMin = 13f;
+        _notifMuteButtonLabel.fontSizeMax = 20f;
+        LayoutElement notifLe = _notifMuteButton.gameObject.AddComponent<LayoutElement>();
+        notifLe.minWidth = 115f;
+        notifLe.preferredWidth = 124f;
     }
 
     public void RefreshTipJar()
@@ -271,9 +301,23 @@ public class CafeHudController : MonoBehaviour
         _muteButtonLabel.text = muted ? "음소거" : "소리 ON";
     }
 
+    public void RefreshNotifMuteButton()
+    {
+        if (_notifMuteButtonLabel == null)
+            return;
+
+        bool muted = LocalNotificationManager.Instance != null && LocalNotificationManager.Instance.IsMuted;
+        _notifMuteButtonLabel.text = muted ? "알림 OFF" : "알림 ON";
+    }
+
     private void OnMuteChanged(bool _)
     {
         RefreshMuteButton();
+    }
+
+    private void OnNotifPreferencesChanged(NotificationPreferences _)
+    {
+        RefreshNotifMuteButton();
     }
 
     private void OnClaimClicked()
@@ -297,6 +341,14 @@ public class CafeHudController : MonoBehaviour
         RefreshMuteButton();
         if (!audio.IsMuted)
             audio.PlaySoftTap();
+    }
+
+    private void OnNotifMuteClicked()
+    {
+        LocalNotificationManager notif = LocalNotificationManager.EnsureInstance();
+        notif.ToggleMute();
+        RefreshNotifMuteButton();
+        AudioManager.Instance?.PlaySoftTap();
     }
 
     public void ShowSpeechBubble(Transform target, string line)

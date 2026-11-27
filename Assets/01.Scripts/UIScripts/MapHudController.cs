@@ -40,6 +40,10 @@ public class MapHudController : MonoBehaviour
     private GameObject _gpsBannerGo;
     private TextMeshProUGUI _gpsBannerText;
 
+    private GameObject _safetyBannerGo;
+    private TextMeshProUGUI _safetyBannerText;
+    private float _safetyBannerHideTime;
+
     private GameObject _sliverDialogGo;
 
     private bool _pulseResolveButton;
@@ -134,6 +138,11 @@ public class MapHudController : MonoBehaviour
         {
             _nextCountdownRefreshTime = Time.unscaledTime + 15f;
             RefreshHud();
+        }
+
+        if (_safetyBannerGo != null && _safetyBannerGo.activeSelf && Time.unscaledTime >= _safetyBannerHideTime)
+        {
+            _safetyBannerGo.SetActive(false);
         }
     }
 
@@ -339,6 +348,33 @@ public class MapHudController : MonoBehaviour
         gpsTextRt.anchorMax = Vector2.one;
         gpsTextRt.offsetMin = new Vector2(14f, 4f);
         gpsTextRt.offsetMax = new Vector2(-14f, -4f);
+
+        // Transient movement / mock-location safety notice banner
+        _safetyBannerGo = UiStyleHelper.CreatePanel(
+            "SafetyNoticeBanner",
+            stackGo.transform,
+            new Color(0.68f, 0.22f, 0.16f, 0.94f),
+            raycastTarget: false);
+        RectTransform safetyRt = _safetyBannerGo.GetComponent<RectTransform>();
+        safetyRt.sizeDelta = new Vector2(0f, 56f);
+
+        _safetyBannerText = UiStyleHelper.CreateText(
+            "SafetyNoticeText",
+            _safetyBannerGo.transform,
+            "",
+            21f,
+            Color.white,
+            TextAlignmentOptions.Center);
+        _safetyBannerText.enableAutoSizing = true;
+        _safetyBannerText.fontSizeMin = 14f;
+        _safetyBannerText.fontSizeMax = 22f;
+        RectTransform safetyTextRt = _safetyBannerText.rectTransform;
+        safetyTextRt.anchorMin = Vector2.zero;
+        safetyTextRt.anchorMax = Vector2.one;
+        safetyTextRt.offsetMin = new Vector2(14f, 4f);
+        safetyTextRt.offsetMax = new Vector2(-14f, -4f);
+
+        _safetyBannerGo.SetActive(false);
     }
 
     public void RefreshHud()
@@ -552,6 +588,20 @@ public class MapHudController : MonoBehaviour
         _gpsBannerText.text = !locationEnabled
             ? "위치 서비스/권한이 꺼져 있습니다 (기기 설정에서 위치 허용 필요)"
             : "GPS 위치 신호를 찾는 중... (실외에서 더 정확해집니다)";
+    }
+
+    public void ShowSafetyNotice(string message, float durationSeconds = 3.5f)
+    {
+        if (string.IsNullOrEmpty(message))
+            return;
+
+        BuildHudIfNeeded();
+        if (_safetyBannerGo == null || _safetyBannerText == null)
+            return;
+
+        _safetyBannerText.text = message;
+        _safetyBannerGo.SetActive(true);
+        _safetyBannerHideTime = Time.unscaledTime + Mathf.Max(0.5f, durationSeconds);
     }
 
     private void OnRecallLastClicked()

@@ -168,7 +168,7 @@ public class GameManager : MonoBehaviour
         ClaimedSpotsChanged?.Invoke();
 
         SaveProgress();
-
+        LocalNotificationManager.Instance?.RefreshSchedule();
 
         PopupMessage("초기화 완료!");
     }
@@ -214,6 +214,7 @@ public class GameManager : MonoBehaviour
 
         _hasCompletedTutorial = true;
         SaveProgress();
+        LocalNotificationManager.Instance?.OnTutorialCompleted();
     }
 
     public void RecordTriangleSettlement(int totalScore, double areaSqM)
@@ -464,6 +465,7 @@ public class GameManager : MonoBehaviour
         _lastCafeClaimUtcTicks = DateTime.UtcNow.Ticks;
         AddScore(status.PendingPoints);
         SaveProgress();
+        LocalNotificationManager.Instance?.RefreshSchedule();
         return status.PendingPoints;
     }
 

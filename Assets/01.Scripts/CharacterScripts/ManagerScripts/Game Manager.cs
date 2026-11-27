@@ -231,7 +231,7 @@ public class GameManager : MonoBehaviour
         int totalScore)
     {
         _territoryHistory ??= new TerritoryHistory();
-        string today = DateTime.Now.ToString("yyyy-MM-dd");
+        string today = TerritoryHistory.FormatGameDayDate(DateTime.Now);
         if (_territoryHistory.Add(lat1, lon1, lat2, lon2, lat3, lon3, today, totalScore))
             TerritoryChanged?.Invoke();
     }

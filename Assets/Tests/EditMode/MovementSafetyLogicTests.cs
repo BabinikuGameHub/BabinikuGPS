@@ -31,13 +31,13 @@ namespace BabinikuGPS.Tests.EditMode
         {
             List<GpsMovementSample> samples = new List<GpsMovementSample>
             {
-                Point(0, 0), Point(4.5, 1), Point(1000, 2), Point(13.5, 3), Point(18, 4)
+                Point(0, 0), Point(1.25, 1), Point(2.5, 2), Point(1000, 3), Point(5.0, 4), Point(6.25, 5)
             };
 
-            double speed = MovementSafetyLogic.ComputeFilteredSpeedKmh(samples, 4.0);
+            double speed = MovementSafetyLogic.ComputeFilteredSpeedKmh(samples, 5.0);
 
             Assert.AreEqual(4.5, speed, 0.15);
-            Assert.IsTrue(MovementSafetyLogic.Evaluate(samples, 4.0).CanPlacePin);
+            Assert.IsTrue(MovementSafetyLogic.Evaluate(samples, 5.0).CanPlacePin);
         }
 
         [Test]
@@ -61,6 +61,10 @@ namespace BabinikuGPS.Tests.EditMode
             double reported = MovementSafetyLogic.ComputeFilteredSpeedKmh(
                 new[] { new GpsMovementSample(BaseLat, BaseLon, 0, 5.0) }, 1.0);
             Assert.AreEqual(18.0, reported, 1e-9);
+
+            double poorAccuracyReported = MovementSafetyLogic.ComputeFilteredSpeedKmh(
+                new[] { new GpsMovementSample(BaseLat, BaseLon, 0, 5.0, double.PositiveInfinity) }, 1.0);
+            Assert.AreEqual(0.0, poorAccuracyReported);
         }
 
         [Test]
@@ -95,6 +99,11 @@ namespace BabinikuGPS.Tests.EditMode
             GpsMovementSample poor = new GpsMovementSample(BaseLat + DegLatPerMeter * 100, BaseLon, 1, double.NaN, 100);
 
             Assert.AreEqual(0.0, MovementSafetyLogic.ComputeFilteredSpeedKmh(new[] { good, poor }, 1.0));
+
+            GpsMovementSample infiniteAccuracy = new GpsMovementSample(
+                BaseLat, BaseLon, 0, double.NaN, double.PositiveInfinity);
+            Assert.AreEqual(0.0, MovementSafetyLogic.ComputeFilteredSpeedKmh(
+                new[] { infiniteAccuracy, Point(10, 1) }, 1.0));
         }
 
         [Test]

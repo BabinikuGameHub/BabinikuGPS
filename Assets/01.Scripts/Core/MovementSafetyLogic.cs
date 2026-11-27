@@ -69,7 +69,7 @@ namespace BabinikuGPS.Core
             double maxSampleAgeSeconds = DefaultMaxSampleAgeSeconds,
             double maxSegmentGapSeconds = DefaultMaxSegmentGapSeconds)
         {
-            if (samples == null || samples.Count < 2 || !IsFinite(nowTimestampSeconds))
+            if (samples == null || samples.Count == 0 || !IsFinite(nowTimestampSeconds))
                 return 0.0;
 
             List<double> speeds = new List<double>();
@@ -101,7 +101,8 @@ namespace BabinikuGPS.Core
             if (speeds.Count == 0)
             {
                 GpsMovementSample latest = samples[samples.Count - 1];
-                if (IsValidCoordinate(latest) && IsFinite(latest.TimestampSeconds) &&
+                if (IsValidCoordinate(latest) && IsUsableAccuracy(latest.HorizontalAccuracyMeters, maxAccuracyMeters) &&
+                    IsFinite(latest.TimestampSeconds) &&
                     nowTimestampSeconds >= latest.TimestampSeconds &&
                     nowTimestampSeconds - latest.TimestampSeconds <= maxSampleAgeSeconds &&
                     IsFinite(latest.ReportedSpeedMetersPerSecond) && latest.ReportedSpeedMetersPerSecond >= 0.0)
@@ -143,7 +144,8 @@ namespace BabinikuGPS.Core
 
         private static bool IsUsableAccuracy(double accuracy, double maxAccuracyMeters)
         {
-            return !IsFinite(accuracy) || accuracy >= 0.0 && accuracy <= maxAccuracyMeters;
+            return double.IsNaN(accuracy) ||
+                   IsFinite(accuracy) && accuracy >= 0.0 && accuracy <= maxAccuracyMeters;
         }
 
         private static bool IsFinite(double value)

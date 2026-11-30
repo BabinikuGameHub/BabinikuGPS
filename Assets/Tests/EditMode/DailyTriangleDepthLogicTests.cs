@@ -8,6 +8,17 @@ namespace BabinikuGPS.Tests.EditMode
     [TestFixture]
     public class DailyTriangleDepthLogicTests
     {
+        [Test]
+        public void CombineTotalScore_AddsDepthBonusWithLongSaturation()
+        {
+            var summary = new DailyDepthSettlementSummary(
+                new ShapeBonusEvaluation(1, 10, ""),
+                new DailyObjectiveEvaluation(false, new DailyObjectiveDefinition(DailyTriangleObjectiveType.TouchNature, "", "", 0)),
+                new WeeklyStreakEvaluation(0, 0, 5, ""));
+            Assert.AreEqual(long.MaxValue, DailyTriangleDepthLogic.CombineTotalScore(long.MaxValue - 3, summary));
+            Assert.AreEqual(15L, DailyTriangleDepthLogic.CombineTotalScore(0, summary));
+        }
+
         private static TriangleMetrics Triangle(double a, double b, double c, SliverWarningReason reason = SliverWarningReason.None)
             => new TriangleMetrics(a, b, c, 100, 10, reason);
 

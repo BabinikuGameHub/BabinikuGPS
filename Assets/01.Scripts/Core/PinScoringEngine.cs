@@ -25,17 +25,24 @@ namespace BabinikuGPS.Core
         public readonly double BaseAreaSqM;
         public readonly double AreaBonusP;
         public readonly double MultiplierX;
-        public readonly int TotalScore;
+        public readonly long TotalScore;
 
-        public int BaseAreaRounded => (int)Math.Round(BaseAreaSqM, MidpointRounding.ToEven);
-        public int AreaBonusRounded => (int)Math.Round(AreaBonusP, MidpointRounding.ToEven);
+        public long BaseAreaRounded => ClampDoubleToNonNegativeLong(Math.Round(BaseAreaSqM, MidpointRounding.ToEven));
+        public long AreaBonusRounded => ClampDoubleToNonNegativeLong(Math.Round(AreaBonusP, MidpointRounding.ToEven));
 
-        public PinScoreBreakdown(double baseAreaSqM, double areaBonusP, double multiplierX, int totalScore)
+        public PinScoreBreakdown(double baseAreaSqM, double areaBonusP, double multiplierX, long totalScore)
         {
             BaseAreaSqM = baseAreaSqM;
             AreaBonusP = areaBonusP;
             MultiplierX = multiplierX;
             TotalScore = totalScore;
+        }
+
+        private static long ClampDoubleToNonNegativeLong(double value)
+        {
+            if (double.IsNaN(value) || value <= 0.0) return 0L;
+            if (double.IsInfinity(value) || value >= 9223372036854774784.0) return long.MaxValue;
+            return (long)value;
         }
     }
 
@@ -74,14 +81,22 @@ namespace BabinikuGPS.Core
             }
 
             double rawTotal = (safeBase + areaPlus) * multiplier;
-            if (double.IsNaN(rawTotal) || double.IsInfinity(rawTotal) || rawTotal <= 0.0)
-                return new PinScoreBreakdown(safeBase, areaPlus, multiplier, 0);
-
-            int total = rawTotal >= int.MaxValue
-                ? int.MaxValue
-                : (int)Math.Round(rawTotal, MidpointRounding.ToEven);
+            long total = ClampDoubleToNonNegativeLong(Math.Round(rawTotal, MidpointRounding.ToEven));
 
             return new PinScoreBreakdown(safeBase, areaPlus, multiplier, total);
+        }
+
+        public static long SaturatingAdd(long a, long b)
+        {
+            if (b > 0 && a > long.MaxValue - b) return long.MaxValue;
+            if (b < 0 && a < long.MinValue - b) return long.MinValue;
+            return a + b;
+        }
+
+        public static long SaturatingAddNonNegative(long current, long delta)
+        {
+            current = Math.Max(0L, current);
+            return SaturatingAdd(current, Math.Max(0L, delta));
         }
     }
 }

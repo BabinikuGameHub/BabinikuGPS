@@ -87,6 +87,9 @@ namespace BabinikuGPS.Core
     /// <summary>Pure C# daily triangle shape, objective and weekly streak reward rules.</summary>
     public static class DailyTriangleDepthLogic
     {
+        public static long CombineTotalScore(long pinScore, DailyDepthSettlementSummary depthSummary)
+            => PinScoringEngine.SaturatingAddNonNegative(pinScore, depthSummary.TotalBonusPoints);
+
         public const double NearEquilateralThreshold = 0.80;
         public const double BalancedShapeThreshold = 0.65;
         public const double ShapeThresholdEpsilon = 1e-9;

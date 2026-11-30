@@ -9,7 +9,7 @@ namespace BabinikuGPS.Core
     public class PlayerLifetimeRecords
     {
         public int TotalTrianglesSettled;
-        public int BestSingleDayScore;
+        public long BestSingleDayScore;
         public double LargestTriangleAreaSqM;
         public long TotalPointsEarned;
 
@@ -19,7 +19,7 @@ namespace BabinikuGPS.Core
 
         public PlayerLifetimeRecords(
             int totalTrianglesSettled,
-            int bestSingleDayScore,
+            long bestSingleDayScore,
             double largestTriangleAreaSqM,
             long totalPointsEarned)
         {
@@ -29,15 +29,15 @@ namespace BabinikuGPS.Core
             TotalPointsEarned = Math.Max(0L, totalPointsEarned);
         }
 
-        public void RecordSettlement(int totalScore, double areaSqM)
+        public void RecordSettlement(long totalScore, double areaSqM)
         {
-            int safeScore = Math.Max(0, totalScore);
+            long safeScore = Math.Max(0L, totalScore);
             double safeArea = double.IsNaN(areaSqM) || double.IsInfinity(areaSqM)
                 ? 0.0
                 : Math.Max(0.0, areaSqM);
 
             TotalTrianglesSettled++;
-            TotalPointsEarned += safeScore;
+            TotalPointsEarned = PinScoringEngine.SaturatingAddNonNegative(TotalPointsEarned, safeScore);
 
             if (safeScore > BestSingleDayScore)
                 BestSingleDayScore = safeScore;

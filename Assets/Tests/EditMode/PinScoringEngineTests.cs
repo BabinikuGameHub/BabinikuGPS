@@ -8,6 +8,25 @@ namespace BabinikuGPS.Tests.EditMode
     public class PinScoringEngineTests
     {
         [Test]
+        public void Evaluate_ClampsAndRoundsToLongRange()
+        {
+            PinScoreBreakdown huge = PinScoringEngine.Evaluate(double.MaxValue, null);
+            Assert.AreEqual(long.MaxValue, huge.TotalScore);
+            Assert.AreEqual(long.MaxValue, huge.BaseAreaRounded);
+            PinScoreBreakdown midpoint = PinScoringEngine.Evaluate(2.5, null);
+            Assert.AreEqual(2L, midpoint.TotalScore);
+        }
+
+        [Test]
+        public void SaturatingAdd_DoesNotWrapAtEitherBoundary()
+        {
+            Assert.AreEqual(long.MaxValue, PinScoringEngine.SaturatingAdd(long.MaxValue - 1, 2));
+            Assert.AreEqual(long.MinValue, PinScoringEngine.SaturatingAdd(long.MinValue + 1, -2));
+            Assert.AreEqual(long.MaxValue, PinScoringEngine.SaturatingAddNonNegative(long.MaxValue - 1, 2));
+            Assert.AreEqual(long.MaxValue - 1, PinScoringEngine.SaturatingAddNonNegative(long.MaxValue - 1, -9));
+        }
+
+        [Test]
         public void Evaluate_MultiplicativeXAfterAdditiveX_IsOrderIndependent()
         {
             PinAbilityStep kumir = new PinAbilityStep(p => p + 500.0, null, false);

@@ -7,6 +7,15 @@ namespace BabinikuGPS.Tests.EditMode
     [TestFixture]
     public class TerritoryHistoryTests
     {
+        [Test]
+        public void Add_PreservesScoresAboveIntRange()
+        {
+            TerritoryHistory history = new TerritoryHistory();
+            Assert.IsTrue(history.Add(37.5, 127, 37.5009, 127, 37.5, 127.0011, "2026-11-25", (long)int.MaxValue + 42));
+            Assert.AreEqual((long)int.MaxValue + 42, history.Records[0].Score);
+            Assert.AreEqual(5, TerritoryHistory.SaveVersion);
+        }
+
         // ~100 m right triangle near Seoul (0.0009 deg lat ~ 100 m, 0.0011 deg lon ~ 100 m)
         private static void AddSeoulTriangle(TerritoryHistory history, string date = "2026-11-25", int score = 5000)
         {

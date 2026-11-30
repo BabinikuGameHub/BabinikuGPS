@@ -15,7 +15,7 @@ namespace BabinikuGPS.Core
         public double Lat3;
         public double Lon3;
         public string SettledOn = string.Empty; // yyyy-MM-dd (local date of the settlement)
-        public int Score;
+        public long Score;
         public double AreaSqM;
 
         public TerritoryRecord Clone()
@@ -64,7 +64,7 @@ namespace BabinikuGPS.Core
             double lat2, double lon2,
             double lat3, double lon3,
             string settledOn,
-            int score)
+            long score)
         {
             if (!IsValidCorner(lat1, lon1) || !IsValidCorner(lat2, lon2) || !IsValidCorner(lat3, lon3))
                 return false;
@@ -79,7 +79,7 @@ namespace BabinikuGPS.Core
                 Lat2 = lat2, Lon2 = lon2,
                 Lat3 = lat3, Lon3 = lon3,
                 SettledOn = settledOn ?? string.Empty,
-                Score = Math.Max(0, score),
+                Score = Math.Max(0L, score),
                 AreaSqM = area
             });
             return true;
@@ -109,7 +109,7 @@ namespace BabinikuGPS.Core
 
                 TerritoryRecord copy = r.Clone();
                 copy.SettledOn ??= string.Empty;
-                copy.Score = Math.Max(0, copy.Score);
+                copy.Score = Math.Max(0L, copy.Score);
                 if (double.IsNaN(copy.AreaSqM) || double.IsInfinity(copy.AreaSqM) || copy.AreaSqM <= 0.0)
                 {
                     copy.AreaSqM = GeoTriangleMath.EvaluateTriangle(

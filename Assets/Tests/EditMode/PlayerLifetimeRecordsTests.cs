@@ -7,6 +7,17 @@ namespace BabinikuGPS.Tests.EditMode
     public class PlayerLifetimeRecordsTests
     {
         [Test]
+        public void RecordSettlement_UsesLongScoresAndSaturatesLifetimeTotal()
+        {
+            PlayerLifetimeRecords records = new PlayerLifetimeRecords(0, long.MaxValue - 2, 0, long.MaxValue - 2);
+            records.RecordSettlement(7L, 1);
+            Assert.AreEqual(long.MaxValue, records.BestSingleDayScore);
+            Assert.AreEqual(long.MaxValue, records.TotalPointsEarned);
+            records.RecordSettlement(-5L, 0);
+            Assert.AreEqual(long.MaxValue, records.TotalPointsEarned);
+        }
+
+        [Test]
         public void RecordSettlement_TracksCountTotalsAndHighWaterMarks()
         {
             PlayerLifetimeRecords records = new PlayerLifetimeRecords();

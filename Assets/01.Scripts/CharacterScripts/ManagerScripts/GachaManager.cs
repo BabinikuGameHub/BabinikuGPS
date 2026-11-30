@@ -25,39 +25,19 @@ public class GachaManager : MonoBehaviour
 
     private CharacterSO RollSingleGatcha()
     {
-        List<CharacterSO> lv1List = AllCharacterList.Where(x => x.Level == 1).ToList();
-        List<CharacterSO> lv2List = AllCharacterList.Where(x => x.Level == 2).ToList();
-        List<CharacterSO> lv3List = AllCharacterList.Where(x => x.Level == 3).ToList();
+        // 등급 추첨도 캐릭터 추첨과 같은 RNG 사용 (Lv1 90% · Lv2 9% · Lv3 1%)
+        int level = BabinikuGPS.Core.GachaOddsLogic.RollLevel(GameManager.Instance.Rand);
 
-        // 0~100. 등급 추첨도 캐릭터 추첨과 같은 RNG 사용
-        int RandomNum = GameManager.Instance.Rand.Next(0, 101);
+        List<CharacterSO> RolledList = AllCharacterList.Where(x => x.Level == level).ToList();
 
-        List<CharacterSO> RolledList;
-
-        if(RandomNum == 100)
-        {
-            RolledList = lv3List;
-        }else if(RandomNum > 90 &&  RandomNum < 100)
-        {
-            RolledList = lv2List;
-        }
-        else
-        {
-            RolledList = lv1List;
-        }
-
+        // 해당 등급 후보가 없으면 전체 목록에서 추첨 (빈 리스트 인덱싱 방지)
+        if (RolledList.Count == 0)
+            RolledList = AllCharacterList;
 
         int num = GameManager.Instance.Rand.Next(RolledList.Count);
 
         return RolledList[num];
 
-    }
-
-    public CharacterSO RollSingleCharacter()
-    {
-        int num = GameManager.Instance.Rand.Next(AllCharacterList.Count);
-
-        return AllCharacterList[num];
     }
 
     public List<CharacterSO> RollMultiCharacter(int num)
@@ -67,10 +47,6 @@ public class GachaManager : MonoBehaviour
 
         for (int i = 0; i < num; i++)
         {
-            //int x = GameManager.Instance.Rand.Next(AllCharacterList.Count);
-
-            //returnList.Add(AllCharacterList[x]);
-
             returnList.Add(RollSingleGatcha());
         }
 

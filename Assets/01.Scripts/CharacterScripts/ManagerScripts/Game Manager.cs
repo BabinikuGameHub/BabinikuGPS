@@ -586,6 +586,12 @@ public class PlayerData
         long lastCafeClaimUtcTicks,
         IEnumerable<string> claimedSpots)
     {
+        if (GameManager.Instance != null && GameManager.Instance.IsSaveWriteBlocked)
+        {
+            Debug.LogWarning("[PlayerData] Save writes are blocked because a newer-version save was loaded.");
+            return;
+        }
+
         Dictionary<string, int> characterCounts = new();
         foreach (KeyValuePair<CharacterSO, int> pair in currentCharacters)
         {

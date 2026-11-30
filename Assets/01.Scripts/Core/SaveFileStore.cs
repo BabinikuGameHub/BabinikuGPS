@@ -39,22 +39,47 @@ namespace BabinikuGPS.Core
             string directory = Path.GetDirectoryName(filePath);
             if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
             string temp = GetTempPath(filePath);
-            using (FileStream stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
-            using (StreamWriter writer = new StreamWriter(stream, Utf8NoBom))
+            try
             {
-                writer.Write(content ?? string.Empty);
-                writer.Flush();
-                stream.Flush(true);
-            }
+                using (FileStream stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+                using (StreamWriter writer = new StreamWriter(stream, Utf8NoBom))
+                {
+                    writer.Write(content ?? string.Empty);
+                    writer.Flush();
+                    stream.Flush(true);
+                }
 
-            if (!File.Exists(filePath))
+                if (!File.Exists(filePath))
+                {
+                    File.Move(temp, filePath);
+                    return;
+                }
+
+                string backup = GetBackupPath(filePath);
+                try
+                {
+                    File.Replace(temp, filePath, backup, ignoreMetadataErrors: true);
+                }
+                catch (Exception ex) when (ex is PlatformNotSupportedException || ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    File.Copy(filePath, backup, overwrite: true);
+                    File.Delete(filePath);
+                    File.Move(temp, filePath);
+                }
+            }
+            catch
             {
-                File.Move(temp, filePath);
-                return;
+                try
+                {
+                    if (File.Exists(temp))
+                        File.Delete(temp);
+                }
+                catch
+                {
+                    // Preserve original write/replace exception if temp cleanup fails.
+                }
+                throw;
             }
-
-            string backup = GetBackupPath(filePath);
-            File.Replace(temp, filePath, backup);
         }
 
         public static SaveLoadResult<T> LoadWithRecovery<T>(string filePath, Func<string, T> deserialize,
@@ -72,14 +97,15 @@ namespace BabinikuGPS.Core
             int mainVersion = 0, backupVersion = 0;
             Exception mainError = null, backupError = null;
             if (mainExists) TryRead(filePath, deserialize, getVersion, out mainData, out mainVersion, out mainError);
-            if (backupExists) TryRead(backup, deserialize, getVersion, out backupData, out backupVersion, out backupError);
 
             if (mainData != null && mainVersion > currentVersion)
                 return Result<T>(SaveLoadStatus.NewerVersionDetected, mainData, null, mainVersion, null);
-            if (backupData != null && backupVersion > currentVersion)
-                return Result<T>(SaveLoadStatus.NewerVersionDetected, backupData, null, backupVersion, null);
             if (mainData != null)
                 return Result<T>(SaveLoadStatus.Ok, mainData, null, mainVersion, null);
+
+            if (backupExists) TryRead(backup, deserialize, getVersion, out backupData, out backupVersion, out backupError);
+            if (backupData != null && backupVersion > currentVersion)
+                return Result<T>(SaveLoadStatus.NewerVersionDetected, backupData, null, backupVersion, null);
 
             string quarantinedPath = null;
             if (mainExists && mainError != null)

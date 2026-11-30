@@ -93,6 +93,37 @@ namespace BabinikuGPS.Tests.EditMode
             Assert.IsNull(result.QuarantinedPath);
         }
 
+        [Test]
+        public void LoadWithRecovery_PrefersValidMainOverNewerBackup_AndChecksBackupWhenMainCorrupt()
+        {
+            File.WriteAllText(_path, "main");
+            File.WriteAllText(SaveFileStore.GetBackupPath(_path), "v7");
+
+            SaveLoadResult<Save> validMainResult = SaveFileStore.LoadWithRecovery(_path, Parse, s => s.Version, currentVersion: 6);
+            Assert.AreEqual(SaveLoadStatus.Ok, validMainResult.Status);
+            Assert.AreEqual("main", validMainResult.Data.Value);
+            Assert.IsNull(validMainResult.QuarantinedPath);
+
+            File.WriteAllText(_path, "broken");
+            SaveLoadResult<Save> corruptMainResult = SaveFileStore.LoadWithRecovery(_path, Parse, s => s.Version, currentVersion: 6);
+            Assert.AreEqual(SaveLoadStatus.NewerVersionDetected, corruptMainResult.Status);
+            Assert.AreEqual(7, corruptMainResult.DetectedVersion);
+            Assert.IsNull(corruptMainResult.QuarantinedPath);
+            Assert.AreEqual("broken", File.ReadAllText(_path));
+        }
+
+        [Test]
+        public void WriteAtomic_ConsecutiveWritesOverwriteBackupAndLeaveNoTemp()
+        {
+            SaveFileStore.WriteAtomic(_path, "first");
+            SaveFileStore.WriteAtomic(_path, "second");
+            SaveFileStore.WriteAtomic(_path, "third");
+
+            Assert.AreEqual("third", File.ReadAllText(_path, Encoding.UTF8));
+            Assert.AreEqual("second", File.ReadAllText(SaveFileStore.GetBackupPath(_path), Encoding.UTF8));
+            Assert.IsFalse(File.Exists(SaveFileStore.GetTempPath(_path)));
+        }
+
         private static Save Parse(string text)
         {
             if (text == "broken") throw new FormatException("bad save");

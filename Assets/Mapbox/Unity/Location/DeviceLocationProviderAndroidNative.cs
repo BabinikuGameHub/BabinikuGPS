@@ -196,7 +196,8 @@
 				}
 
 
-				_activityContext.Call("runOnUiThread", new AndroidJavaRunnable(() => { _gpsInstance.Call("showMessage", "starting location listeners"); }));
+				// BabinikuGPS: removed the SDK's debug toast ("starting location listeners") that popped up on every launch.
+				// _activityContext.Call("runOnUiThread", new AndroidJavaRunnable(() => { _gpsInstance.Call("showMessage", "starting location listeners"); }));
 
 				_gpsInstance.Call("startLocationListeners", _updateDistanceInMeters, _updateTimeInMilliSeconds);
 			}

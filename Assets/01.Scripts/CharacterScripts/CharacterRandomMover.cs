@@ -18,12 +18,24 @@ public class CharacterRandomMover : MonoBehaviour
     private NavMeshSurface navMeshSurface; // NavMeshSurface 참조
     private NavMeshAgent agent; // NavMeshAgent를 저장할 변수
     private bool isHolding = false;
+    private SpriteRenderer _spriteRenderer;
+    private bool _initialFlipX;
+
+    private static NavMeshSurface _sharedSurface;
+
     private void Awake()
     {
-        navMeshSurface = FindObjectOfType<NavMeshSurface>(true);
+        // One scene-wide search shared by every Cafe character (up to 30 call this in Awake)
+        if (_sharedSurface == null)
+            _sharedSurface = FindObjectOfType<NavMeshSurface>(true);
+        navMeshSurface = _sharedSurface;
         agent = GetComponent<NavMeshAgent>();
         agent.updateRotation = false; // 로테이션 업데이트 비활성화
         agent.speed = moveSpeed;
+
+        _spriteRenderer = GetComponentInChildren<SpriteRenderer>();
+        if (_spriteRenderer != null)
+            _initialFlipX = _spriteRenderer.flipX;
     }
 
     private void OnEnable()
@@ -44,13 +56,15 @@ public class CharacterRandomMover : MonoBehaviour
     }
     Vector3 GetRandomPositionWithinNavMesh()
     {
+        if (navMeshSurface == null || navMeshSurface.navMeshData == null)
+            return transform.position;
+
         // NavMeshSurface의 바운딩 박스를 가져옴
         Bounds bounds = navMeshSurface.navMeshData.sourceBounds;
-        Vector3 randomPosition;
 
-        while (true)
+        for (int i = 0; i < 30; i++)
         {
-            randomPosition = new Vector3(
+            Vector3 randomPosition = new Vector3(
                 Random.Range(bounds.min.x, bounds.max.x),
                 bounds.center.y,
                 Random.Range(bounds.min.z, bounds.max.z)
@@ -62,6 +76,8 @@ public class CharacterRandomMover : MonoBehaviour
                 return hit.position;
             }
         }
+
+        return transform.position;
     }
 
     IEnumerator MoveRandomCoroutine()
@@ -83,6 +99,10 @@ public class CharacterRandomMover : MonoBehaviour
             // 목적지에 도착할 때까지 기다림
             while ((Time.time - startTime < moveDuration && agent.pathPending || agent.remainingDistance > agent.stoppingDistance) && !isHolding)
             {
+                if (_spriteRenderer != null && Mathf.Abs(agent.velocity.x) > 0.1f)
+                {
+                    _spriteRenderer.flipX = _initialFlipX ^ (agent.velocity.x < 0f);
+                }
                 yield return null;
             }
 

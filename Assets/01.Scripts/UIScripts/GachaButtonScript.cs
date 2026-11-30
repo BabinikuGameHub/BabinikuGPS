@@ -20,7 +20,7 @@ public class GachaButtonScript : MonoBehaviour
         if (_gachaRollAnimation.isPlaying)
             return;
 
-        int currentPoint = GameManager.Instance.GetScore();
+        long currentPoint =GameManager.Instance.GetScore();
 
         if (currentPoint < _currentGachaCost)
         {

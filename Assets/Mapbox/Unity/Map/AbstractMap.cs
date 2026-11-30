@@ -16,7 +16,6 @@ namespace Mapbox.Unity.Map
 	using Mapbox.Unity.MeshGeneration.Factories;
 	using Mapbox.Unity.MeshGeneration.Data;
 	using System.Globalization;
-    using Mapbox.Examples;
 
     /// <summary>
     /// Abstract map.
@@ -401,15 +400,8 @@ namespace Mapbox.Unity.Map
 			{
 				_mapScaleFactor = Vector3.one * Mathf.Pow(2, differenceInZoom);
 
+                // BabinikuGPS: 월드 스케일을 줌과 무관하게 고정. 줌은 MapCameraController가 카메라 높이로 처리한다
                 //Root.localScale = _mapScaleFactor;
-
-
-
-                Vector3 previousPosition = QuadTreeCameraMovement.Instance._referenceCamera.transform.position;
-
-                float changeFactor = 100 * Mathf.Pow(2, -differenceInZoom);
-
-                QuadTreeCameraMovement.Instance._referenceCamera.transform.position = new Vector3(previousPosition.x, changeFactor, previousPosition.z);
             }
 
 			//Update Tile extent.
@@ -684,6 +676,12 @@ namespace Mapbox.Unity.Map
 
 		protected virtual void TileProvider_OnTileRemoved(UnwrappedTileId tileId)
 		{
+			UnityTile removing;
+			if (_mapVisualizer.ActiveTiles.TryGetValue(tileId, out removing) && removing != null)
+			{
+				var group = removing.GetComponent<UnityEngine.Rendering.SortingGroup>();
+				if (group != null) group.sortingOrder = 0; // BabinikuGPS: undo the hold-over ordering before the tile is recycled
+			}
 			_mapVisualizer.DisposeTile(tileId);
 		}
 
@@ -894,6 +892,30 @@ namespace Mapbox.Unity.Map
 			}
 		}
 
+		// ---- BabinikuGPS: hold-over of old-zoom tiles --------------------------------------------------------------
+		// When the tile zoom changes every tile of the old zoom is normally disposed at once, which shows bare ground until
+		// the new vector tiles are built. While HoldOldTilesOnNextChange is set, tiles of another zoom level are kept alive
+		// (not recycled, not repositioned) until ReleaseHeldTiles() is called by MapTileHoldManager.
+		public bool HoldOldTilesOnNextChange;
+		private readonly HashSet<UnwrappedTileId> _heldTiles = new HashSet<UnwrappedTileId>();
+		public int HeldTileCount { get { return _heldTiles.Count; } }
+		public float HeldSince { get; private set; }
+		public bool IsTileHeld(UnwrappedTileId id) { return _heldTiles.Contains(id); }
+
+		public void ReleaseHeldTiles()
+		{
+			if (_heldTiles.Count == 0) return;
+			var toRelease = new List<UnwrappedTileId>(_heldTiles);
+			_heldTiles.Clear();
+			foreach (var id in toRelease)
+			{
+				if (_mapVisualizer.ActiveTiles.ContainsKey(id))
+				{
+					TileProvider_OnTileRemoved(id);
+				}
+			}
+		}
+
 		private void TriggerTileRedrawForExtent(ExtentArgs currentExtent)
 		{
 			var _activeTiles = _mapVisualizer.ActiveTiles;
@@ -909,6 +931,7 @@ namespace Mapbox.Unity.Map
 			}
 			foreach (var item in _activeTiles)
 			{
+				if (_heldTiles.Contains(item.Key)) continue; // BabinikuGPS: already held, leave it alone
 				if (TileProvider.Cleanup(item.Key))
 				{
 					tilesToProcess.Add(item.Key);
@@ -919,14 +942,26 @@ namespace Mapbox.Unity.Map
 			{
 				OnTilesDisposing(tilesToProcess);
 
+				bool hold = HoldOldTilesOnNextChange;
+				HoldOldTilesOnNextChange = false;
 				foreach (var t2r in tilesToProcess)
 				{
+					if (hold && t2r.Z != AbsoluteZoom && _activeTiles.ContainsKey(t2r))
+					{
+						// BabinikuGPS: keep the old-zoom tile on screen under the new ones
+						if (_heldTiles.Count == 0) HeldSince = Time.realtimeSinceStartup;
+						_heldTiles.Add(t2r);
+						var group = _activeTiles[t2r].GetComponent<UnityEngine.Rendering.SortingGroup>();
+						if (group != null) group.sortingOrder = -5;
+						continue;
+					}
 					TileProvider_OnTileRemoved(t2r);
 				}
 			}
 
 			foreach (var tile in _activeTiles)
 			{
+				if (_heldTiles.Contains(tile.Key)) continue; // held tiles keep their old placement
 				// Reposition tiles in case we panned.
 				TileProvider_OnTileRepositioned(tile.Key);
 			}

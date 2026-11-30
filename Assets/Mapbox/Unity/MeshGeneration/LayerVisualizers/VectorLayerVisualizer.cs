@@ -435,7 +435,12 @@ namespace Mapbox.Unity.MeshGeneration.Interfaces
 		{
 			get
 			{
-				return (_performanceOptions != null && _performanceOptions.isEnabled && _entityInCurrentCoroutine >= _performanceOptions.entityPerCoroutine);
+				if (_performanceOptions == null || !_performanceOptions.isEnabled)
+					return false;
+				// BabinikuGPS: one shared per-frame time budget instead of a fixed entity count per coroutine
+				if (MapZoomTuning.UseTimeBudget)
+					return Mapbox.Unity.Utilities.MapBuildBudget.ShouldYield();
+				return _entityInCurrentCoroutine >= _performanceOptions.entityPerCoroutine;
 			}
 		}
 

@@ -53,7 +53,7 @@ SpriteRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: a97c105638bdf8b4a8650670310a4cd3, type: 2}
+  - {fileID: 2100000, guid: c92bca465459ec0459fb4ef7f60caaaa, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -107,6 +107,7 @@ GameObject:
   m_Component:
   - component: {fileID: 1100875696276512862}
   - component: {fileID: 3322014318694052361}
+  - component: {fileID: 5719384021736459123}
   m_Layer: 0
   m_Name: CharPrefab
   m_TagString: Untagged
@@ -143,3 +144,25 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _spriteRenderer: {fileID: 2454806519628126675}
+--- !u!114 &5719384021736459123
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 9174831814700796352}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6ffd91ec22604e2286fe7d54db7f7425, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  _spriteRenderer: {fileID: 2454806519628126675}
+  _useShadow: 1
+  _shadowColor: {r: 0, g: 0, b: 0, a: 0.3}
+  _shadowSize: {x: 0.6, y: 0.18}
+  _useBobbing: 1
+  _bobAmplitude: 0.025
+  _bobSpeed: 2.2
+  _popDuration: 0.45
+  _dustCount: 6
+  _dustColor: {r: 0.85, g: 0.8, b: 0.7, a: 0.7}

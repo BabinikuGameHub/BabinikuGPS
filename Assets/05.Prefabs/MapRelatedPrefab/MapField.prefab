@@ -12,6 +12,8 @@ GameObject:
   - component: {fileID: 3033966399946380902}
   - component: {fileID: 5512708939971581975}
   - component: {fileID: 4126670371296015614}
+  - component: {fileID: 7243918460255731084}
+  - component: {fileID: 8492017364518293011}
   m_Layer: 0
   m_Name: Map
   m_TagString: Untagged
@@ -77,9 +79,9 @@ MonoBehaviour:
   _initializeOnStart: 0
   _imagery:
     _layerProperty:
-      sourceType: 6
+      sourceType: 7
       sourceOptions:
-        isActive: 1
+        isActive: 0
         layerSource:
           Name: Streets
           Id: mapbox://styles/arkhtyi/cln1hnbme004001re42tfd3zq
@@ -146,12 +148,12 @@ MonoBehaviour:
         - water_label
         - waterway
         - waterway_label
-      _sourceType: 3
+      _sourceType: 0
       sourceOptions:
-        isActive: 0
+        isActive: 1
         layerSource:
-          Name: Mapbox Terrain
-          Id: mapbox.3d-buildings,mapbox.mapbox-streets-v7,mapbox.mapbox-traffic-v1,mapbox.mapbox-terrain-v2
+          Name: Mapbox Streets With Building Ids
+          Id: mapbox.3d-buildings,mapbox.mapbox-streets-v7
           Modified: 
           UserName: 
       useOptimizedStyle: 0
@@ -163,7 +165,208 @@ MonoBehaviour:
       performanceOptions:
         isEnabled: 1
         entityPerCoroutine: 20
-      vectorSubLayers: []
+      vectorSubLayers:
+      - coreOptions:
+          sourceId: 
+          isActive: 1
+          sublayerName: Buildings
+          geometryType: 2
+          layerName: building
+          snapToTerrain: 1
+          combineMeshes: 1
+        lineGeometryOptions:
+          Width: 1
+          MiterLimit: 0.2
+          RoundLimit: 1.05
+          JoinType: 1
+          CapType: 1
+        filterOptions:
+          _selectedLayerName: 
+          filters: []
+          combinerType: 0
+        extrusionOptions:
+          _selectedLayerName: 
+          extrusionType: 1
+          extrusionGeometryType: 0
+          propertyName: height
+          propertyDescription: 
+          minimumHeight: 0
+          maximumHeight: 1
+          extrusionScaleFactor: 1.5
+        colliderOptions:
+          colliderType: 0
+        materialOptions:
+          style: 0
+          texturingType: 0
+          materials:
+          - Materials:
+            - {fileID: 2100000, guid: 5bf1359b16a613349b5c723498d356b8, type: 2}
+          - Materials:
+            - {fileID: 2100000, guid: 4b406c4d515674a499facca35c0ac2b3, type: 2}
+          atlasInfo: {fileID: 11400000, guid: c422f39ca8fe566479230c87805b3301, type: 2}
+          lightStyleOpacity: 1
+          darkStyleOpacity: 1
+          colorStyleColor: {r: 0.1764706, g: 0.8509805, b: 1, a: 1}
+          samplePalettes: 0
+          colorPalette: {fileID: 0}
+          customStyleOptions:
+            texturingType: 0
+            materials:
+            - Materials:
+              - {fileID: 2100000, guid: 5bf1359b16a613349b5c723498d356b8, type: 2}
+            - Materials:
+              - {fileID: 2100000, guid: 4b406c4d515674a499facca35c0ac2b3, type: 2}
+            atlasInfo: {fileID: 11400000, guid: 414754d7155df47beb52ca117a774f21, type: 2}
+            colorPalette: {fileID: 11400000, guid: 57bdfa37edf7a4f7f999d19443497554, type: 2}
+        performanceOptions:
+          isEnabled: 1
+          entityPerCoroutine: 20
+        honorBuildingIdSetting: 1
+        buildingsWithUniqueIds: 1
+        moveFeaturePositionTo: 0
+        MeshModifiers: []
+        GoModifiers: []
+        presetFeatureType: 0
+        _maskValue: 0
+        selectedTypes: 
+      - coreOptions:
+          sourceId: 
+          isActive: 1
+          sublayerName: Parks
+          geometryType: 2
+          layerName: landuse
+          snapToTerrain: 1
+          combineMeshes: 1
+        lineGeometryOptions:
+          Width: 1
+          MiterLimit: 0.2
+          RoundLimit: 1.05
+          JoinType: 1
+          CapType: 1
+        filterOptions:
+          _selectedLayerName: 
+          filters:
+          - Key: class
+            KeyDescription: 
+            PropertyValue: park
+            Min: 0
+            Max: 0
+            filterOperator: 0
+          - Key: class
+            KeyDescription: 
+            PropertyValue: grass
+            Min: 0
+            Max: 0
+            filterOperator: 0
+          combinerType: 0
+        extrusionOptions:
+          _selectedLayerName: 
+          extrusionType: 5
+          extrusionGeometryType: 0
+          propertyName: height
+          propertyDescription: 
+          minimumHeight: 0
+          maximumHeight: 0.4
+          extrusionScaleFactor: 1
+        colliderOptions:
+          colliderType: 0
+        materialOptions:
+          style: 0
+          texturingType: 0
+          materials:
+          - Materials:
+            - {fileID: 2100000, guid: 960aa90f204b0d84fbe0ad3eb977aefb, type: 2}
+          - Materials:
+            - {fileID: 2100000, guid: 960aa90f204b0d84fbe0ad3eb977aefb, type: 2}
+          atlasInfo: {fileID: 11400000, guid: c422f39ca8fe566479230c87805b3301, type: 2}
+          lightStyleOpacity: 1
+          darkStyleOpacity: 1
+          colorStyleColor: {r: 0.1764706, g: 0.8509805, b: 1, a: 1}
+          samplePalettes: 0
+          colorPalette: {fileID: 0}
+          customStyleOptions:
+            texturingType: 0
+            materials:
+            - Materials:
+              - {fileID: 2100000, guid: 960aa90f204b0d84fbe0ad3eb977aefb, type: 2}
+            - Materials:
+              - {fileID: 2100000, guid: 960aa90f204b0d84fbe0ad3eb977aefb, type: 2}
+            atlasInfo: {fileID: 11400000, guid: 414754d7155df47beb52ca117a774f21, type: 2}
+            colorPalette: {fileID: 11400000, guid: 57bdfa37edf7a4f7f999d19443497554, type: 2}
+        performanceOptions:
+          isEnabled: 1
+          entityPerCoroutine: 20
+        honorBuildingIdSetting: 1
+        buildingsWithUniqueIds: 1
+        moveFeaturePositionTo: 0
+        MeshModifiers: []
+        GoModifiers: []
+        presetFeatureType: 0
+        _maskValue: 0
+        selectedTypes: 
+      - coreOptions:
+          sourceId: 
+          isActive: 1
+          sublayerName: Water
+          geometryType: 2
+          layerName: water
+          snapToTerrain: 1
+          combineMeshes: 1
+        lineGeometryOptions:
+          Width: 1
+          MiterLimit: 0.2
+          RoundLimit: 1.05
+          JoinType: 1
+          CapType: 1
+        filterOptions:
+          _selectedLayerName: 
+          filters: []
+          combinerType: 0
+        extrusionOptions:
+          _selectedLayerName: 
+          extrusionType: 5
+          extrusionGeometryType: 0
+          propertyName: height
+          propertyDescription: 
+          minimumHeight: 0
+          maximumHeight: 0.2
+          extrusionScaleFactor: 1
+        colliderOptions:
+          colliderType: 0
+        materialOptions:
+          style: 0
+          texturingType: 0
+          materials:
+          - Materials:
+            - {fileID: 2100000, guid: b1650b71c33c20e47bfe03d05d9e1652, type: 2}
+          - Materials:
+            - {fileID: 2100000, guid: b1650b71c33c20e47bfe03d05d9e1652, type: 2}
+          atlasInfo: {fileID: 11400000, guid: c422f39ca8fe566479230c87805b3301, type: 2}
+          lightStyleOpacity: 1
+          darkStyleOpacity: 1
+          colorStyleColor: {r: 0.1764706, g: 0.8509805, b: 1, a: 1}
+          samplePalettes: 0
+          colorPalette: {fileID: 0}
+          customStyleOptions:
+            texturingType: 0
+            materials:
+            - Materials:
+              - {fileID: 2100000, guid: b1650b71c33c20e47bfe03d05d9e1652, type: 2}
+            - Materials:
+              - {fileID: 2100000, guid: b1650b71c33c20e47bfe03d05d9e1652, type: 2}
+            atlasInfo: {fileID: 11400000, guid: 414754d7155df47beb52ca117a774f21, type: 2}
+            colorPalette: {fileID: 11400000, guid: 57bdfa37edf7a4f7f999d19443497554, type: 2}
+        performanceOptions:
+          isEnabled: 1
+          entityPerCoroutine: 20
+        honorBuildingIdSetting: 1
+        buildingsWithUniqueIds: 1
+        moveFeaturePositionTo: 0
+        MeshModifiers: []
+        GoModifiers: []
+        presetFeatureType: 0
+        _maskValue: 0
+        selectedTypes: 
       locationPrefabList: []
   _tileProvider: {fileID: 0}
   _previewOptions:
@@ -190,7 +393,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 147402950722907188}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 2c699b8e1864b4b248acb7a04ede9480, type: 3}
+  m_Script: {fileID: 11500000, guid: b3d2bce4626c4dc4bc03589f9eb27c80, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
   _panSpeed: 1
@@ -199,6 +402,49 @@ MonoBehaviour:
   _mapManager: {fileID: 3033966399946380902}
   _playerCharacter: {fileID: 8566968717655995011}
   _useDegreeMethod: 0
+  _debugReticle: {fileID: 0}
+  _baseHeight: 100
+  _defaultZoom: 17
+  _minZoom: 2
+  _maxZoom: 18.5
+  _tileZoomThreshold: 0.6
+  _followSmoothTime: 0.6
+  OnZoomChange:
+    m_PersistentCalls:
+      m_Calls: []
+  OnFollowModeChanged:
+    m_PersistentCalls:
+      m_Calls: []
+--- !u!114 &7243918460255731084
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 147402950722907188}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d3916b7b321a4782a50bde8ddd533ba2, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  _map: {fileID: 3033966399946380902}
+  _ghostLifetime: 8
+  _ghostDepthOffset: 2
+--- !u!114 &8492017364518293011
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 147402950722907188}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8f4e2c91a7b34d569c01e23456789abc, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  _map: {fileID: 3033966399946380902}
+  _mapCamera: {fileID: 7127710975675634778}
+  _templateUnlitMaterial: {fileID: 2100000, guid: 960aa90f204b0d84fbe0ad3eb977aefb, type: 2}
 --- !u!1 &680274423076265838
 GameObject:
   m_ObjectHideFlags: 0
@@ -271,13 +517,13 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 942658411966903564}
   serializedVersion: 2
-  m_LocalRotation: {x: 0.7071068, y: -0, z: -0, w: 0.7071068}
+  m_LocalRotation: {x: 0.40673664, y: 0, z: 0, w: 0.91354546}
   m_LocalPosition: {x: -1.6, y: 110, z: 4.1}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 5834575720634733478}
-  m_LocalEulerAnglesHint: {x: 90, y: 0, z: 0}
+  m_LocalEulerAnglesHint: {x: 48, y: 0, z: 0}
 --- !u!20 &7127710975675634778
 Camera:
   m_ObjectHideFlags: 0
@@ -287,8 +533,8 @@ Camera:
   m_GameObject: {fileID: 942658411966903564}
   m_Enabled: 1
   serializedVersion: 2
-  m_ClearFlags: 1
-  m_BackGroundColor: {r: 0.19215687, g: 0.3019608, b: 0.4745098, a: 0}
+  m_ClearFlags: 2
+  m_BackGroundColor: {r: 0.8862745, g: 0.8705882, b: 0.827451, a: 1}
   m_projectionMatrixMode: 1
   m_GateFitMode: 2
   m_FOVAxisMode: 0
@@ -311,7 +557,7 @@ Camera:
     height: 1
   near clip plane: 0.3
   far clip plane: 1000
-  field of view: 60
+  field of view: 55
   orthographic: 0
   orthographic size: 5
   m_Depth: -1
@@ -510,7 +756,7 @@ SpriteRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: a97c105638bdf8b4a8650670310a4cd3, type: 2}
+  - {fileID: 2100000, guid: c92bca465459ec0459fb4ef7f60caaaa, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -1211,6 +1457,7 @@ GameObject:
   - component: {fileID: 3429761861558794932}
   - component: {fileID: 2813440713449928676}
   - component: {fileID: 6452751163305764385}
+  - component: {fileID: 6829301746182093547}
   m_Layer: 0
   m_Name: PlayerTarget
   m_TagString: Untagged
@@ -1243,9 +1490,18 @@ MonoBehaviour:
   m_GameObject: {fileID: 8566968717655995011}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 7760043eea2cd452ba7117f2c97e0038, type: 3}
+  m_Script: {fileID: 11500000, guid: 9582b64aaf1b4636b13bf6598c0f90a2, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  _map: {fileID: 0}
+  _sprite: {fileID: 0}
+  _referenceAccuracy: 20
+  _maxBlend: 0.5
+  _maxSpeedMetersPerSecond: 15
+  _maxRejectedFixes: 5
+  _maxRejectSeconds: 10
+  _smoothTime: 0.45
+  _flipSpeedThreshold: 0.3
 --- !u!114 &6452751163305764385
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1264,6 +1520,28 @@ MonoBehaviour:
   _rotateZ: 0
   _useNegativeAngle: 0
   _useTransformLocationProvider: 1
+--- !u!114 &6829301746182093547
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8566968717655995011}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6ffd91ec22604e2286fe7d54db7f7425, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  _spriteRenderer: {fileID: 38139958708140831}
+  _useShadow: 1
+  _shadowColor: {r: 0, g: 0, b: 0, a: 0.3}
+  _shadowSize: {x: 0.6, y: 0.18}
+  _useBobbing: 1
+  _bobAmplitude: 0.025
+  _bobSpeed: 2.2
+  _popDuration: 0.45
+  _dustCount: 6
+  _dustColor: {r: 0.85, g: 0.8, b: 0.7, a: 0.7}
 --- !u!1 &8899603033200487462
 GameObject:
   m_ObjectHideFlags: 0

@@ -55,6 +55,12 @@ public class DictPanelScript : PanelScript
         DictSpecific.SetActive(false);
     }
 
+    public void RefreshList()
+    {
+        if (DictList != null && DictList.activeSelf)
+            CreateDictList();
+    }
+
     private void CreateDictList()
     {
         EmptyList();

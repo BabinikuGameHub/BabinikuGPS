@@ -118,7 +118,7 @@ MonoBehaviour:
   m_text: "XXXX\uC810\n\uD68D\uB4DD!"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: af777d9a20fcabf4ea43e850dc752243, type: 2}
-  m_sharedMaterial: {fileID: -5731410435781662275, guid: af777d9a20fcabf4ea43e850dc752243, type: 2}
+  m_sharedMaterial: {fileID: -7883403278981039463, guid: af777d9a20fcabf4ea43e850dc752243, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []

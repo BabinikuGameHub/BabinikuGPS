@@ -20,18 +20,25 @@ public class PinCounterScript : MonoBehaviour
     void OnEnable()
     {
         UpdatePinCount();
-        MapPOIManager.Instance.OnPinUpdate.AddListener(UpdatePinCount);
-
+        if (MapPOIManager.Instance != null)
+        {
+            MapPOIManager.Instance.OnPinUpdate.RemoveListener(UpdatePinCount);
+            MapPOIManager.Instance.OnPinUpdate.AddListener(UpdatePinCount);
+        }
     }
 
     private void OnDisable()
     {
-        MapPOIManager.Instance.OnPinUpdate.RemoveAllListeners();
+        if (MapPOIManager.Instance != null)
+            MapPOIManager.Instance.OnPinUpdate.RemoveListener(UpdatePinCount);
     }
 
 
     void UpdatePinCount()
     {
+        if (MapPOIManager.Instance == null || _pinTextScript == null)
+            return;
+
         _remainingPins = MapPOIManager.Instance.RemainingPin;
         _maxPins = MapPOIManager.Instance.MaxPin;
 

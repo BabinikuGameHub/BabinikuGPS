@@ -1,5 +1,4 @@
 using Mapbox.Unity.Map.Interfaces;
-using Unity.VisualScripting;
 
 namespace Mapbox.Unity.Map
 {

@@ -276,6 +276,10 @@ namespace Mapbox.Unity.MeshGeneration.Modifiers
 							minHeight = Math.Min(featureMinHeight, _options.maximumHeight);
 						}
 					}
+					else
+					{
+						maxHeight = _options.minimumHeight;
+					}
 					break;
 				case ExtrusionType.AbsoluteHeight:
 					maxHeight = _options.maximumHeight;

@@ -1,0 +1,206 @@
+using System.Collections.Generic;
+using BabinikuGPS.Core;
+using NUnit.Framework;
+
+namespace BabinikuGPS.Tests.EditMode
+{
+    [TestFixture]
+    public class TerritoryHistoryTests
+    {
+        [Test]
+        public void Add_PreservesScoresAboveIntRange()
+        {
+            TerritoryHistory history = new TerritoryHistory();
+            Assert.IsTrue(history.Add(37.5, 127, 37.5009, 127, 37.5, 127.0011, "2026-11-25", (long)int.MaxValue + 42));
+            Assert.AreEqual((long)int.MaxValue + 42, history.Records[0].Score);
+            Assert.AreEqual(5, TerritoryHistory.SaveVersion);
+        }
+
+        // ~100 m right triangle near Seoul (0.0009 deg lat ~ 100 m, 0.0011 deg lon ~ 100 m)
+        private static void AddSeoulTriangle(TerritoryHistory history, string date = "2026-11-25", int score = 5000)
+        {
+            history.Add(37.5000, 127.0000, 37.5009, 127.0000, 37.5000, 127.0011, date, score);
+        }
+
+        [Test]
+        public void Add_StoresCornersDateScoreAndArea()
+        {
+            TerritoryHistory history = new TerritoryHistory();
+            AddSeoulTriangle(history);
+
+            Assert.AreEqual(1, history.Count);
+            TerritoryRecord r = history.Records[0];
+            Assert.AreEqual(37.5009, r.Lat2, 1e-9);
+            Assert.AreEqual(127.0011, r.Lon3, 1e-9);
+            Assert.AreEqual("2026-11-25", r.SettledOn);
+            Assert.AreEqual(5000, r.Score);
+            Assert.AreEqual(5000.0, r.AreaSqM, 600.0); // ~100 m x 98 m / 2
+        }
+
+        [Test]
+        public void Add_RejectsInvalidCoordinatesAndDegenerateTriangles()
+        {
+            TerritoryHistory history = new TerritoryHistory();
+            Assert.IsFalse(history.Add(double.NaN, 127.0, 37.5, 127.1, 37.6, 127.0, "2026-11-25", 1));
+            Assert.IsFalse(history.Add(91.0, 127.0, 37.5, 127.1, 37.6, 127.0, "2026-11-25", 1));
+            Assert.IsFalse(history.Add(37.5, 200.0, 37.5, 127.1, 37.6, 127.0, "2026-11-25", 1));
+            Assert.IsFalse(history.Add(37.5, 127.0, 37.5, 127.0, 37.5, 127.0, "2026-11-25", 1));
+            Assert.AreEqual(0, history.Count);
+        }
+
+        [Test]
+        public void Add_ClampsNegativeScoreAndDefaultsMissingDate()
+        {
+            TerritoryHistory history = new TerritoryHistory();
+            history.Add(37.5000, 127.0000, 37.5009, 127.0000, 37.5000, 127.0011, null, -50);
+            Assert.AreEqual(0, history.Records[0].Score);
+            Assert.AreEqual(string.Empty, history.Records[0].SettledOn);
+        }
+
+        [Test]
+        public void TotalArea_IsSumOfRecordAreas()
+        {
+            TerritoryHistory history = new TerritoryHistory();
+            Assert.AreEqual(0.0, history.TotalAreaSqM, 1e-9);
+            Assert.AreEqual(0.0, history.TotalAreaKm2, 1e-12);
+
+            AddSeoulTriangle(history, "2026-11-24");
+            AddSeoulTriangle(history, "2026-11-25");
+            double single = history.Records[0].AreaSqM;
+            Assert.AreEqual(single * 2.0, history.TotalAreaSqM, 1e-6);
+            Assert.AreEqual(history.TotalAreaSqM / 1_000_000.0, history.TotalAreaKm2, 1e-12);
+        }
+
+        [Test]
+        public void SaveRoundTrip_PreservesEveryRecord()
+        {
+            TerritoryHistory history = new TerritoryHistory();
+            AddSeoulTriangle(history, "2026-11-24", 4000);
+            history.Add(35.1000, 129.0000, 35.1100, 129.0000, 35.1000, 129.0150, "2026-11-25", 9000);
+
+            List<TerritoryRecord> saved = history.ToSaveData();
+            TerritoryHistory loaded = TerritoryHistory.FromSaveData(saved);
+
+            Assert.AreEqual(2, loaded.Count);
+            for (int i = 0; i < 2; i++)
+            {
+                Assert.AreEqual(history.Records[i].Lat1, loaded.Records[i].Lat1, 1e-12);
+                Assert.AreEqual(history.Records[i].Lon3, loaded.Records[i].Lon3, 1e-12);
+                Assert.AreEqual(history.Records[i].SettledOn, loaded.Records[i].SettledOn);
+                Assert.AreEqual(history.Records[i].Score, loaded.Records[i].Score);
+            }
+            Assert.AreEqual(history.TotalAreaSqM, loaded.TotalAreaSqM, 1e-6);
+        }
+
+        [Test]
+        public void ToSaveData_ReturnsACopy()
+        {
+            TerritoryHistory history = new TerritoryHistory();
+            AddSeoulTriangle(history);
+            List<TerritoryRecord> saved = history.ToSaveData();
+            saved.Clear();
+            Assert.AreEqual(1, history.Count);
+        }
+
+        [Test]
+        public void Migration_OldSavesWithoutTerritoriesLoadAsEmptyHistory()
+        {
+            // v1-v4 saves have no "territories" field, so the loader hands us null.
+            TerritoryHistory fromNull = TerritoryHistory.FromSaveData(null);
+            Assert.IsNotNull(fromNull);
+            Assert.AreEqual(0, fromNull.Count);
+            Assert.AreEqual(0.0, fromNull.TotalAreaKm2, 1e-12);
+        }
+
+        [Test]
+        public void Migration_DropsCorruptRecordsButKeepsGoodOnes()
+        {
+            List<TerritoryRecord> raw = new List<TerritoryRecord>
+            {
+                null,
+                new TerritoryRecord { Lat1 = double.NaN, Lon1 = 0, Lat2 = 1, Lon2 = 1, Lat3 = 2, Lon3 = 2 },
+                new TerritoryRecord
+                {
+                    Lat1 = 37.5000, Lon1 = 127.0000, Lat2 = 37.5009, Lon2 = 127.0000, Lat3 = 37.5000, Lon3 = 127.0011,
+                    SettledOn = "2026-11-25", Score = 1234, AreaSqM = 0.0
+                }
+            };
+
+            TerritoryHistory loaded = TerritoryHistory.FromSaveData(raw);
+            Assert.AreEqual(1, loaded.Count);
+            // Area is recomputed from the corners when a record has none stored.
+            Assert.Greater(loaded.Records[0].AreaSqM, 1000.0);
+        }
+
+        [Test]
+        public void SaveVersion_IsFiveAndOlderVersionsNeedUpgrade()
+        {
+            Assert.AreEqual(5, TerritoryHistory.SaveVersion);
+            Assert.IsTrue(TerritoryHistory.NeedsUpgrade(1));
+            Assert.IsTrue(TerritoryHistory.NeedsUpgrade(4));
+            Assert.IsFalse(TerritoryHistory.NeedsUpgrade(5));
+        }
+
+        [Test]
+        public void Footprint_ComputesCentroidAndExtent()
+        {
+            TerritoryRecord r = new TerritoryRecord
+            {
+                Lat1 = 10.0, Lon1 = 20.0, Lat2 = 10.0, Lon2 = 22.0, Lat3 = 12.0, Lon3 = 20.0
+            };
+            TerritoryHistory.GetFootprint(r, out double cLat, out double cLon, out double extentDeg);
+            Assert.AreEqual(10.0 + 2.0 / 3.0, cLat, 1e-9);
+            Assert.AreEqual(20.0 + 2.0 / 3.0, cLon, 1e-9);
+            Assert.AreEqual(2.0, extentDeg, 1e-9);
+        }
+
+        [Test]
+        public void ShouldDrawAsDot_WhenFootprintIsTinyOnScreen()
+        {
+            Assert.IsTrue(TerritoryHistory.ShouldDrawAsDot(50.0, 5000.0, 0.02));
+            Assert.IsFalse(TerritoryHistory.ShouldDrawAsDot(500.0, 2000.0, 0.02));
+            Assert.IsFalse(TerritoryHistory.ShouldDrawAsDot(500.0, 0.0, 0.02));
+        }
+
+        [Test]
+        public void FormatGameDayDate_AlignsToFourAmResetBoundary()
+        {
+            Assert.AreEqual("2026-11-25", TerritoryHistory.FormatGameDayDate(new System.DateTime(2026, 11, 25, 22, 0, 0)));
+            Assert.AreEqual("2026-11-25", TerritoryHistory.FormatGameDayDate(new System.DateTime(2026, 11, 26, 3, 59, 0)));
+            Assert.AreEqual("2026-11-26", TerritoryHistory.FormatGameDayDate(new System.DateTime(2026, 11, 26, 4, 0, 0)));
+        }
+
+        [Test]
+        public void GetSettledGameDayDates_ExtractsDistinctValidDatesAndAlignsTimestamps()
+        {
+            TerritoryHistory history = new TerritoryHistory();
+            AddSeoulTriangle(history, "2026-11-23");
+            AddSeoulTriangle(history, "2026-11-23"); // duplicate
+            AddSeoulTriangle(history, "2026-11-24");
+            AddSeoulTriangle(history, "2026-11-25T02:30:00"); // pre-04:00 belongs to 2026-11-24
+            AddSeoulTriangle(history, "2026-11-25T04:00:00"); // at 04:00 belongs to 2026-11-25
+            AddSeoulTriangle(history, "");
+            AddSeoulTriangle(history, "invalid-date");
+
+            List<string> dates = history.GetSettledGameDayDates();
+            CollectionAssert.AreEqual(new[] { "2026-11-23", "2026-11-24", "2026-11-25" }, dates);
+        }
+
+        [Test]
+        public void ExtractSettledGameDayDates_HandlesNullEmptyAndNullElements()
+        {
+            CollectionAssert.IsEmpty(TerritoryHistory.ExtractSettledGameDayDates(null));
+            CollectionAssert.IsEmpty(TerritoryHistory.ExtractSettledGameDayDates(new List<TerritoryRecord>()));
+
+            List<TerritoryRecord> records = new List<TerritoryRecord>
+            {
+                null,
+                new TerritoryRecord { SettledOn = null },
+                new TerritoryRecord { SettledOn = "  " },
+                new TerritoryRecord { SettledOn = " 2026-11-24 " },
+                new TerritoryRecord { SettledOn = "2026-11-24" }
+            };
+            CollectionAssert.AreEqual(new[] { "2026-11-24" }, TerritoryHistory.ExtractSettledGameDayDates(records));
+        }
+    }
+}

@@ -12,7 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: b4792b55c5dc57246b29c4ab9c9a9a1d, type: 3}
   m_Name: Ahab3SO
   m_EditorClassIdentifier: 
-  uniqueID: 5cbdc94b-4608-4b44-90e7-3adfda123565
+  uniqueID: d36c80d4-20b6-4fcd-b04e-221e1178c0d5
   CharacterName: "\uC5D0\uC774\uD558\uBE0C Lv.3"
   CharacterDescription: "\uC5D0\uC774\uD558\uBE0C \uD568\uC7A5\uB2D8"
   AbilityDescription: "X\uC5D0 6\uB97C \uB354\uD569\uB2C8\uB2E4"

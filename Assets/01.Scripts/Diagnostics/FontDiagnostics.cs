@@ -49,6 +49,28 @@ public class FontDiagnostics : MonoBehaviour
             _missing.Add(condition.Length > 160 ? condition.Substring(0, 160) : condition);
     }
 
+    private bool _threeLatch;
+    private static bool _mobileShader;
+
+    private static void ToggleShader()
+    {
+        _mobileShader = !_mobileShader;
+        Shader shader = Shader.Find(_mobileShader ? "TextMeshPro/Mobile/Distance Field" : "TextMeshPro/Distance Field");
+        if (shader == null)
+        {
+            Debug.LogWarning("[FontDiagnostics] shader not in build");
+            return;
+        }
+        foreach (TMP_FontAsset font in Resources.FindObjectsOfTypeAll<TMP_FontAsset>())
+        {
+            if (font != null && font.material != null && !font.material.shader.name.Contains("Overlay"))
+                font.material.shader = shader;
+        }
+        foreach (TMP_Text text in FindObjectsOfType<TMP_Text>())
+            text.SetAllDirty();
+        Debug.Log("[FontDiagnostics] UI font shader: " + shader.name);
+    }
+
     private void Update()
     {
         if (!_firstDumpDone && Time.realtimeSinceStartup > FirstDumpSeconds)
@@ -61,6 +83,13 @@ public class FontDiagnostics : MonoBehaviour
         if (fourFingers && !_touchLatch)
             Dump("four-finger-touch");
         _touchLatch = fourFingers;
+
+        // 3-finger touch (device only): flip every font material between the full and the Mobile SDF shader, to
+        // check on the phone whether the Mobile shader is what breaks the UI text
+        bool threeFingers = Input.touchCount == 3;
+        if (threeFingers && !_threeLatch && !Application.isEditor) // in the Editor this would rewrite the font asset
+            ToggleShader();
+        _threeLatch = threeFingers;
 
         if (Input.GetKeyDown(KeyCode.F9))
             Dump("F9");

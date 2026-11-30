@@ -8,7 +8,6 @@ using Mapbox.Unity.Location;
 using System.Linq;
 using System.Collections;
 using System;
-using global::Unity.VisualScripting;
 using TMPro;
 using UnityEngine.Events;
 using static UnityEngine.GUILayout;
@@ -22,7 +21,7 @@ namespace Mapbox.Examples
         public string Name;
         public string locationString;
         public bool isDebug = false;
-        [Serialize] public DateTime TimeStamp;
+        public DateTime TimeStamp;
         public int BiomeType;
         public string ClaimedSpotId;
         public string ClaimedSpotName;

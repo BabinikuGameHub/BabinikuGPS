@@ -6,7 +6,7 @@ using UnityEngine;
 
 /// <summary>
 /// Editor-only: when the environment variable BABINIKU_UISHOTS is set (see Assets/Editor/UiShotBootstrap.cs), plays through the
-/// main panels, saves a screenshot of each to Builds/m7-screenshots/polish2/ and quits the Editor. Used to check text rendering
+/// main panels (and the map zoomed out), saves a screenshot of each to Builds/m7-screenshots/<BABINIKU_UISHOTS_DIR or polish2>/ and quits the Editor. Used to check text rendering
 /// without a person (or an MCP bridge) driving the Editor.
 /// </summary>
 public class UiShotRunner : MonoBehaviour
@@ -26,7 +26,8 @@ public class UiShotRunner : MonoBehaviour
 
     private IEnumerator Start()
     {
-        _dir = Path.GetFullPath(Path.Combine(Application.dataPath, "../Builds/m7-screenshots/polish2"));
+        string sub = System.Environment.GetEnvironmentVariable("BABINIKU_UISHOTS_DIR");
+        _dir = Path.GetFullPath(Path.Combine(Application.dataPath, "../Builds/m7-screenshots", string.IsNullOrEmpty(sub) ? "polish2" : sub));
         Directory.CreateDirectory(_dir);
 
         yield return Wait(4f);
@@ -50,6 +51,22 @@ public class UiShotRunner : MonoBehaviour
         menu.OnMapButtonClick();
         yield return Wait(12f);
         yield return Shot("01_map_hud");
+
+        // Zoomed out: many new place names (country / city labels) appear, which used to break the font
+        MapCameraController cam = FindObjectOfType<MapCameraController>();
+        if (cam != null)
+        {
+            foreach (float zoom in new[] { 13f, 9f, 6f })
+            {
+                cam.SetRenderZoom(zoom, false);
+                cam.RefreshTiles();
+                yield return Wait(10f);
+                yield return Shot("01_map_z" + zoom.ToString("0"));
+            }
+            cam.ResetCameraPosition();
+            yield return Wait(4f);
+            yield return Shot("01_map_back");
+        }
 
         // Pin picker (map panel menu button)
         center.ToggleMenu();

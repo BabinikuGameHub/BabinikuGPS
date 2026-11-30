@@ -21,9 +21,14 @@ public class CharacterRandomMover : MonoBehaviour
     private SpriteRenderer _spriteRenderer;
     private bool _initialFlipX;
 
+    private static NavMeshSurface _sharedSurface;
+
     private void Awake()
     {
-        navMeshSurface = FindObjectOfType<NavMeshSurface>(true);
+        // One scene-wide search shared by every Cafe character (up to 30 call this in Awake)
+        if (_sharedSurface == null)
+            _sharedSurface = FindObjectOfType<NavMeshSurface>(true);
+        navMeshSurface = _sharedSurface;
         agent = GetComponent<NavMeshAgent>();
         agent.updateRotation = false; // 로테이션 업데이트 비활성화
         agent.speed = moveSpeed;

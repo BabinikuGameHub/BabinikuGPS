@@ -70,7 +70,7 @@ public static class BuildTools
                 Directory.CreateDirectory(directory);
 
             PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
-            PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARMv7 | AndroidArchitecture.ARM64;
+            PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64; // every supported phone (incl. Fold 7) is 64-bit
 
             BuildPlayerOptions options = new BuildPlayerOptions
             {
@@ -78,7 +78,7 @@ public static class BuildTools
                 locationPathName = outputPath,
                 target = BuildTarget.Android,
                 targetGroup = BuildTargetGroup.Android,
-                options = BuildOptions.Development | BuildOptions.ConnectWithProfiler | BuildOptions.AllowDebugging
+                options = BuildOptions.Development // no profiler auto-connect or debugger: both slow down launch
             };
 
             BuildReport report = BuildPipeline.BuildPlayer(options);

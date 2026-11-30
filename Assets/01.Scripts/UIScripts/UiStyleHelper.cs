@@ -6,13 +6,13 @@ using UnityEngine.UI;
 
 /// <summary>
 /// Runtime UI builders. All text in the game (scene, prefabs, runtime UI, map labels) uses ONE font asset:
-/// "Fonts/DNFBitBitOTF SDF" in Resources, a pre-baked multi-atlas SDF font (ASCII + the 2,350 KS X 1001 Hangul, 2048x2048
-/// atlases, padding 6) that stays Dynamic so rare characters are still added at runtime. It is rebuilt by
-/// BabinikuGPS/Fonts/Rebuild Korean Font Atlas. GetKoreanFont() is the single entry point.
+/// "Fonts/ONEMobilePOP SDF" in Resources (ONE Mobile POP), a Static single-atlas SDF font (ASCII + the 2,350 KS X 1001
+/// Hangul + project text, padding 6) that is never written at runtime. Rare characters come from its fallback,
+/// "Fonts/ONEMobilePOP Dynamic SDF". Both are rebuilt by BabinikuGPS/Fonts/Rebuild Korean Font Atlas. GetKoreanFont() is the single entry point.
 /// </summary>
 public static class UiStyleHelper
 {
-    public const string KoreanFontResourcePath = "Fonts/DNFBitBitOTF SDF";
+    public const string KoreanFontResourcePath = "Fonts/ONEMobilePOP SDF";
 
     private static TMP_FontAsset _koreanFont;
     private static Sprite _cachedRoundedSprite;

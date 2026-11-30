@@ -10,21 +10,26 @@ using UnityEngine;
 using UnityEngine.TextCore.LowLevel;
 
 /// <summary>
-/// Rebuilds the game's one Korean font asset ("DNFBitBitOTF SDF") as a pre-baked multi-atlas SDF font.
-/// Before: a single 1024x1024 atlas, padding 0 (glyph cells touching, no distance-field spread) and full at ~215 glyphs.
-/// After: 2048x2048 multi-atlas, 48 pt sampling, padding 6, SDFAA, with ASCII, the 2,350 KS X 1001 Hangul and every
-/// Hangul / symbol found in the project's text pre-rendered, and still Dynamic so rare characters (map place names)
-/// can be added at runtime. The asset keeps its GUID (moved into Resources) so every reference keeps working.
+/// Rebuilds the game's one Korean font asset ("ONEMobilePOP SDF", ONE Mobile POP by ONESTORE) and its runtime fallback.
+/// Main asset: Static, one atlas (no multi-atlas), 48 pt sampling, padding 6, SDFAA, with ASCII, the 2,350 KS X 1001
+/// Hangul and every Hangul / symbol found in the project's text pre-rendered. Nothing ever writes to it at runtime.
+/// Rare characters (map place names outside KS X 1001) come from a separate small Dynamic fallback asset, then
+/// LiberationSans. The main asset keeps the GUID of the old DNFBitBit asset so every scene/prefab reference keeps
+/// working; its material sub-asset object is kept too, so texts that reference the material directly stay linked.
+/// Why: the old Dynamic multi-atlas asset rendered wrong / missing glyphs on the phone once glyphs were added at runtime.
 /// </summary>
 public static class KoreanFontBuilder
 {
-    public const string FontPath = "Assets/Resources/Fonts/DNFBitBitOTF SDF.asset";
-    private const string OldPath = "Assets/09.Other/Fonts/DNFBitBitOTF SDF.asset";
-    private const string SourceFontPath = "Assets/09.Other/Fonts/DNFBitBitOTF.otf";
+    public const string FontPath = "Assets/Resources/Fonts/ONEMobilePOP SDF.asset";
+    public const string FallbackPath = "Assets/Resources/Fonts/ONEMobilePOP Dynamic SDF.asset";
+    private const string SourceFontPath = "Assets/09.Other/Fonts/ONEMobilePOP.ttf";
+    private const string LiberationPath = "Assets/TextMesh Pro/Resources/Fonts & Materials/LiberationSans SDF.asset";
 
+    private const string FullSdfShader = "TextMeshPro/Distance Field";
     private const int SamplingPointSize = 48;
     private const int Padding = 6;
-    private const int AtlasSize = 2048;
+    private const int FallbackAtlasSize = 2048;
+    private static readonly Vector2Int[] MainAtlasSizes = { new Vector2Int(4096, 2048), new Vector2Int(4096, 4096) };
 
     [MenuItem("BabinikuGPS/Fonts/Rebuild Korean Font Atlas")]
     public static void RebuildMenu()
@@ -32,75 +37,99 @@ public static class KoreanFontBuilder
         Debug.Log(Rebuild());
     }
 
+    /// <summary>Entry point for -batchmode -executeMethod KoreanFontBuilder.RebuildBatch</summary>
+    public static void RebuildBatch()
+    {
+        string result = Rebuild();
+        Debug.Log("[KoreanFontBuilder] " + result);
+        EditorApplication.Exit(result.Contains("FAILED") ? 1 : 0);
+    }
+
     public static string Rebuild()
     {
         StringBuilder log = new StringBuilder();
 
-        // 1. Move the asset into Resources (GUID kept) so Resources.Load always finds it, even in a build.
-        if (!File.Exists(FontPath))
-        {
-            if (!AssetDatabase.IsValidFolder("Assets/Resources/Fonts"))
-                AssetDatabase.CreateFolder("Assets/Resources", "Fonts");
-            string moveError = AssetDatabase.MoveAsset(OldPath, FontPath);
-            if (!string.IsNullOrEmpty(moveError))
-                return "move failed: " + moveError;
-            log.AppendLine("moved font asset to " + FontPath);
-        }
-
         TMP_FontAsset target = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(FontPath);
         Font source = AssetDatabase.LoadAssetAtPath<Font>(SourceFontPath);
         if (target == null || source == null)
-            return "missing asset or source font";
+            return "FAILED: missing asset or source font";
 
-        // 2. Character set
-        string characters = BuildCharacterSet(log);
+        // 1. Character set, limited to what the source font actually has
+        string characters = FilterToFont(source, BuildCharacterSet(log), log);
 
-        // 3. Build a fresh in-memory font asset with proper settings and fill it
-        TMP_FontAsset fresh = TMP_FontAsset.CreateFontAsset(
-            source, SamplingPointSize, Padding, GlyphRenderMode.SDFAA, AtlasSize, AtlasSize, AtlasPopulationMode.Dynamic, true);
-        if (fresh == null)
-            return "CreateFontAsset failed";
-
-        bool allAdded = fresh.TryAddCharacters(characters, out string missing);
-        log.AppendLine($"added glyphs: {fresh.characterTable.Count} (requested {characters.Length}); missing in font: {(missing ?? string.Empty).Length}");
-        if (!string.IsNullOrEmpty(missing))
-            log.AppendLine("missing sample: " + (missing.Length > 60 ? missing.Substring(0, 60) : missing));
-
-        // 4. Replace the old asset's content (and sub-assets) with the fresh data, keeping the asset object / GUID
-        UnityEngine.Object[] oldSubAssets = AssetDatabase.LoadAllAssetsAtPath(FontPath);
-        for (int i = 0; i < oldSubAssets.Length; i++)
+        // 2. Bake into a single atlas: try the smaller size first
+        TMP_FontAsset fresh = null;
+        foreach (Vector2Int size in MainAtlasSizes)
         {
-            if (oldSubAssets[i] != null && oldSubAssets[i] != target)
-                UnityEngine.Object.DestroyImmediate(oldSubAssets[i], true);
+            TMP_FontAsset attempt = TMP_FontAsset.CreateFontAsset(
+                source, SamplingPointSize, Padding, GlyphRenderMode.SDFAA, size.x, size.y, AtlasPopulationMode.Dynamic, false);
+            if (attempt == null)
+                return "FAILED: CreateFontAsset";
+            bool allAdded = attempt.TryAddCharacters(characters, out string _);
+            log.AppendLine($"atlas {size.x}x{size.y}: {attempt.characterTable.Count}/{characters.Length} glyphs, allAdded={allAdded}");
+            if (allAdded)
+            {
+                fresh = attempt;
+                break;
+            }
+            UnityEngine.Object.DestroyImmediate(attempt);
+        }
+        if (fresh == null)
+            return "FAILED: character set does not fit one atlas\n" + log;
+
+        fresh.atlasPopulationMode = AtlasPopulationMode.Static;
+
+        // 3. Replace the asset's content, keeping the asset object (GUID) and the material object (fileID)
+        Material keptMaterial = null;
+        foreach (UnityEngine.Object sub in AssetDatabase.LoadAllAssetsAtPath(FontPath))
+        {
+            if (sub == null || sub == target)
+                continue;
+            if (sub is Material m && keptMaterial == null)
+                keptMaterial = m;
+            else
+                UnityEngine.Object.DestroyImmediate(sub, true);
         }
 
         EditorUtility.CopySerialized(fresh, target);
-        target.name = "DNFBitBitOTF SDF";
+        target.name = "ONEMobilePOP SDF";
 
-        Material material = fresh.material;
-        material.name = "DNFBitBitOTF Atlas Material";
-        AssetDatabase.AddObjectToAsset(material, target);
+        Texture2D atlas = fresh.atlasTextures[0];
+        atlas.name = "ONEMobilePOP Atlas";
+        AssetDatabase.AddObjectToAsset(atlas, target);
+        SetReadable(atlas, false); // Static: the CPU copy is never needed
 
-        Texture2D[] atlases = fresh.atlasTextures;
-        for (int i = 0; i < atlases.Length; i++)
+        if (keptMaterial == null)
         {
-            atlases[i].name = "DNFBitBitOTF Atlas " + i;
-            AssetDatabase.AddObjectToAsset(atlases[i], target);
+            keptMaterial = new Material(fresh.material);
+            AssetDatabase.AddObjectToAsset(keptMaterial, target);
         }
+        else
+        {
+            keptMaterial.shader = fresh.material.shader;
+            keptMaterial.CopyPropertiesFromMaterial(fresh.material);
+        }
+        keptMaterial.name = "ONEMobilePOP Atlas Material";
+        // Full SDF shader, not TextMeshPro/Mobile/Distance Field: the Mobile shader's reduced-precision math broke UI
+        // text on the phone GPU (map labels on the full shader with the same atlas were fine).
+        keptMaterial.shader = Shader.Find(FullSdfShader);
+        keptMaterial.SetTexture(ShaderUtilities.ID_MainTex, atlas);
+        target.material = keptMaterial;
+        target.atlasTextures = new[] { atlas };
 
-        // Latin-extended letters (a-umlaut etc., foreign place names) are not in the pixel font: fall back to LiberationSans
-        TMP_FontAsset liberation = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>("Assets/TextMesh Pro/Resources/Fonts & Materials/LiberationSans SDF.asset");
+        SetClearDynamicDataOnBuild(target, false);
+
+        // 4. Runtime fallback for rare characters, then LiberationSans for Latin-extended letters
+        TMP_FontAsset fallback = BuildFallback(source, log);
+        List<TMP_FontAsset> fallbacks = new List<TMP_FontAsset>();
+        if (fallback != null)
+            fallbacks.Add(fallback);
+        TMP_FontAsset liberation = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(LiberationPath);
         if (liberation != null)
-            target.fallbackFontAssetTable = new List<TMP_FontAsset> { liberation };
+            fallbacks.Add(liberation);
         else
             log.AppendLine("LiberationSans SDF fallback not found");
-
-        // 5. Make sure the baked glyphs survive a build (the creation default clears dynamic data on build)
-        SerializedObject so = new SerializedObject(target);
-        SerializedProperty clear = so.FindProperty("m_ClearDynamicDataOnBuild");
-        if (clear != null)
-            clear.boolValue = false;
-        so.ApplyModifiedPropertiesWithoutUndo();
+        target.fallbackFontAssetTable = fallbacks;
 
         EditorUtility.SetDirty(target);
         AssetDatabase.SaveAssets();
@@ -109,8 +138,73 @@ public static class KoreanFontBuilder
         TMP_FontAsset check = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(FontPath);
         log.AppendLine($"result: mode={check.atlasPopulationMode} multiAtlas={check.isMultiAtlasTexturesEnabled} atlases={check.atlasTextures.Length} " +
                        $"glyphs={check.glyphTable.Count} chars={check.characterTable.Count} padding={check.atlasPadding} size={check.atlasWidth}x{check.atlasHeight} " +
-                       $"renderMode={check.atlasRenderMode} point={check.faceInfo.pointSize} allAdded={allAdded}");
+                       $"renderMode={check.atlasRenderMode} point={check.faceInfo.pointSize} fallbacks={check.fallbackFontAssetTable.Count}");
         return log.ToString();
+    }
+
+    /// <summary>Empty Dynamic asset (single atlas) that only ever receives characters the main asset lacks.</summary>
+    private static TMP_FontAsset BuildFallback(Font source, StringBuilder log)
+    {
+        if (File.Exists(FallbackPath))
+            AssetDatabase.DeleteAsset(FallbackPath);
+
+        TMP_FontAsset fallback = TMP_FontAsset.CreateFontAsset(
+            source, SamplingPointSize, Padding, GlyphRenderMode.SDFAA, FallbackAtlasSize, FallbackAtlasSize, AtlasPopulationMode.Dynamic, false);
+        if (fallback == null)
+        {
+            log.AppendLine("fallback CreateFontAsset failed");
+            return null;
+        }
+
+        fallback.name = "ONEMobilePOP Dynamic SDF";
+        AssetDatabase.CreateAsset(fallback, FallbackPath);
+        fallback.atlasTextures[0].name = "ONEMobilePOP Dynamic Atlas";
+        AssetDatabase.AddObjectToAsset(fallback.atlasTextures[0], fallback);
+        fallback.material.name = "ONEMobilePOP Dynamic Atlas Material";
+        fallback.material.shader = Shader.Find(FullSdfShader);
+        AssetDatabase.AddObjectToAsset(fallback.material, fallback);
+        SetClearDynamicDataOnBuild(fallback, true); // ships empty, filled on the phone
+        EditorUtility.SetDirty(fallback);
+        log.AppendLine("fallback created: " + FallbackPath);
+        return fallback;
+    }
+
+    private static string FilterToFont(Font source, string characters, StringBuilder log)
+    {
+        FontEngine.InitializeFontEngine();
+        if (FontEngine.LoadFontFace(source, SamplingPointSize) != FontEngineError.Success)
+            return characters;
+
+        StringBuilder kept = new StringBuilder();
+        StringBuilder dropped = new StringBuilder();
+        foreach (char c in characters)
+        {
+            if (FontEngine.TryGetGlyphIndex(c, out uint index) && index != 0)
+                kept.Append(c);
+            else
+                dropped.Append(c);
+        }
+        log.AppendLine($"characters in font: {kept.Length}; not in font (left to fallbacks): {dropped.Length}" +
+                       (dropped.Length > 0 ? " e.g. " + (dropped.Length > 40 ? dropped.ToString(0, 40) : dropped.ToString()) : string.Empty));
+        return kept.ToString();
+    }
+
+    private static void SetClearDynamicDataOnBuild(TMP_FontAsset font, bool value)
+    {
+        SerializedObject so = new SerializedObject(font);
+        SerializedProperty clear = so.FindProperty("m_ClearDynamicDataOnBuild");
+        if (clear != null)
+            clear.boolValue = value;
+        so.ApplyModifiedPropertiesWithoutUndo();
+    }
+
+    private static void SetReadable(Texture2D texture, bool readable)
+    {
+        SerializedObject so = new SerializedObject(texture);
+        SerializedProperty prop = so.FindProperty("m_IsReadable");
+        if (prop != null)
+            prop.boolValue = readable;
+        so.ApplyModifiedPropertiesWithoutUndo();
     }
 
     /// <summary>ASCII + KS X 1001 Hangul + every Hangul and symbol that appears in the project's text sources.</summary>
@@ -181,7 +275,7 @@ public static class KoreanFontBuilder
             {
                 if (file.Contains("Assets\\Mapbox") || file.Contains("Assets/Mapbox") ||
                     file.Contains("Assets\\TextMesh Pro") || file.Contains("Assets/TextMesh Pro") ||
-                    file.Contains("DNFBitBitOTF SDF.asset"))
+                    file.Contains("ONEMobilePOP SDF.asset") || file.Contains("ONEMobilePOP Dynamic SDF.asset"))
                 {
                     continue;
                 }

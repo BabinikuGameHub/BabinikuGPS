@@ -7,7 +7,6 @@ using Mapbox.Unity.Location;
 using System.Linq;
 using System.Collections;
 using System;
-using global::Unity.VisualScripting;
 
 namespace Mapbox.Examples
 {

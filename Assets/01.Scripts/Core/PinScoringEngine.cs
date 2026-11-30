@@ -86,6 +86,13 @@ namespace BabinikuGPS.Core
             return new PinScoreBreakdown(safeBase, areaPlus, multiplier, total);
         }
 
+        private static long ClampDoubleToNonNegativeLong(double value)
+        {
+            if (double.IsNaN(value) || value <= 0.0) return 0L;
+            if (double.IsInfinity(value) || value >= 9223372036854774784.0) return long.MaxValue;
+            return (long)value;
+        }
+
         public static long SaturatingAdd(long a, long b)
         {
             if (b > 0 && a > long.MaxValue - b) return long.MaxValue;

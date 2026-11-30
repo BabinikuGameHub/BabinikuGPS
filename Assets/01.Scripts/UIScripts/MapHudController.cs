@@ -444,7 +444,7 @@ public class MapHudController : MonoBehaviour
                     ? BuildDepthBonusTag(settledDepth)
                     : string.Empty;
                 _previewDetailText.text =
-                    $"오늘 삼각형 {settledMetrics.AreaSqM:N0}m2 · 획득 {(settledBreakdown.TotalScore + settledDepth.TotalBonusPoints):N0}점{depthTag}";
+                    $"오늘 삼각형 {settledMetrics.AreaSqM:N0}m2 · 획득 {DailyTriangleDepthLogic.CombineTotalScore(settledBreakdown.TotalScore, settledDepth):N0}점{depthTag}";
                 _previewDetailText.gameObject.SetActive(true);
             }
             else
@@ -489,16 +489,15 @@ public class MapHudController : MonoBehaviour
 
             _poiManager.GetCurrentPinBonusSummary(out int biomeMatchCount, out int spotCount, out _);
             string bonusTag = BuildBonusSummaryTag(biomeMatchCount, spotCount);
-            int depthBonus = 0;
-            if (_poiManager.TryGetDepthPreview(out DailyDepthSettlementSummary depth))
+            DailyDepthSettlementSummary depth = default;
+            if (_poiManager.TryGetDepthPreview(out depth))
             {
-                depthBonus = depth.TotalBonusPoints;
                 bonusTag += BuildDepthBonusTag(depth);
             }
 
             _previewDetailText.text =
                 $"넓이 {metrics.AreaSqM:N0}m2 (+{breakdown.AreaBonusRounded:N0}) x {breakdown.MultiplierX:0.##} · 변 {metrics.SideAB:0}/{metrics.SideBC:0}/{metrics.SideCA:0}m{bonusTag}";
-            _previewTitleText.text = $"예상 점수 {(breakdown.TotalScore + depthBonus):N0}점";
+            _previewTitleText.text = $"예상 점수 {DailyTriangleDepthLogic.CombineTotalScore(breakdown.TotalScore, depth):N0}점";
             _previewDetailText.gameObject.SetActive(true);
 
             _previewWarningText.gameObject.SetActive(isSliver);

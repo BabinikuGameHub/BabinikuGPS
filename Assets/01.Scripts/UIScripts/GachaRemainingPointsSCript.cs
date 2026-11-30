@@ -29,7 +29,7 @@ public class GachaRemainingPointsSCript : MonoBehaviour
         if (GameManager.Instance == null || _pointText == null)
             return;
 
-        int points = GameManager.Instance.GetScore();
-        _pointText.text = points.ToString();
+        long points = GameManager.Instance.GetScore();
+        _pointText.text = points.ToString("N0");
     }
 }

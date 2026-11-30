@@ -35,7 +35,7 @@ public class GameManager : MonoBehaviour
 
 
     [SerializeField] private GameObject _charHolder;
-    [SerializeField] private int _currentScore;
+    [SerializeField] private long _currentScore;
 
     [SerializeField] private Dictionary<CharacterSO, int> _currentCharacters = new();
 
@@ -176,6 +176,9 @@ public class GameManager : MonoBehaviour
     //세이브 로드 관련
     public void SaveProgress()
     {
+        if (_saveWriteBlocked)
+            return;
+
         PlayerData.SaveProgress(
             _currentScore,
             _currentCharacters,
@@ -217,7 +220,7 @@ public class GameManager : MonoBehaviour
         LocalNotificationManager.Instance?.OnTutorialCompleted();
     }
 
-    public void RecordTriangleSettlement(int totalScore, double areaSqM)
+    public void RecordTriangleSettlement(long totalScore, double areaSqM)
     {
         _lifetimeRecords ??= new PlayerLifetimeRecords();
         _lifetimeRecords.RecordSettlement(totalScore, areaSqM);
@@ -228,7 +231,7 @@ public class GameManager : MonoBehaviour
         double lat1, double lon1,
         double lat2, double lon2,
         double lat3, double lon3,
-        int totalScore)
+        long totalScore)
     {
         _territoryHistory ??= new TerritoryHistory();
         string today = TerritoryHistory.FormatGameDayDate(DateTime.Now);
@@ -242,9 +245,9 @@ public class GameManager : MonoBehaviour
         TerritoryChanged?.Invoke();
     }
     
-    public void SetPoints(int points)
+    public void SetPoints(long points)
     {
-        _currentScore = points;
+        _currentScore = Math.Max(0L, points);
     }
 
     // 키 = CharacterSO.uniqueID. 세이브에 없는 캐릭터는 0개, 세이브에만 있는(삭제된) 캐릭터는 무시
@@ -301,19 +304,20 @@ public class GameManager : MonoBehaviour
 
 
     //점수 계산 관련
-    public void AddScore(int addedScore)
+    public void AddScore(long addedScore)
     {
-        _currentScore += addedScore;
+        _currentScore = PinScoringEngine.SaturatingAddNonNegative(_currentScore, addedScore);
         ScoreUpdate.Invoke();
     }
 
-    public void SubtractScore(int removedScore)
+    public void SubtractScore(long removedScore)
     {
-        _currentScore -= removedScore;
+        long safeRemoved = Math.Max(0L, removedScore);
+        _currentScore = safeRemoved >= _currentScore ? 0L : _currentScore - safeRemoved;
         ScoreUpdate.Invoke();
     }
 
-    public int GetScore()
+    public long GetScore()
     {
         return _currentScore;
     }
@@ -494,29 +498,38 @@ public class GameManager : MonoBehaviour
         scorePopupScript.PopupEvent(message);
     }
 
-    public void PopupMessage(int score)
+    public void PopupMessage(long score)
     {
         GameObject popup = Instantiate(_popupPrefab, CommonPanel.transform);
         ScorePopupScript scorePopupScript = popup.GetComponent<ScorePopupScript>();
         scorePopupScript.PopupScoreEvent(score);
     }
 
-    public void PopupMessage(int score, int areaBase, int areaPlus, double multiplier)
+    public void PopupSettlementBreakdown(PinScoreBreakdown breakdown, DailyDepthSettlementSummary depthSummary, long totalScore)
     {
         GameObject popup = Instantiate(_popupPrefab, CommonPanel.transform);
         ScorePopupScript scorePopupScript = popup.GetComponent<ScorePopupScript>();
-        scorePopupScript.PopupScoreEvent(score, areaBase, areaPlus, multiplier);
+        scorePopupScript.PopupSettlementBreakdown(breakdown, depthSummary, totalScore);
+    }
+
+    // 최신 버전 세이브를 불러온 세션에서는 디스크를 덮어쓰지 않는다
+    private bool _saveWriteBlocked;
+    public bool IsSaveWriteBlocked => _saveWriteBlocked;
+
+    public void BlockSaveWrites()
+    {
+        _saveWriteBlocked = true;
     }
 }
 
 [System.Serializable]
 public class PlayerData
 {
-    // 세이브 포맷 버전. 1 이하 = 배열, 2 = uniqueID+결산, 3 = 누적기록+튜토리얼, 4 = 카페 방치+오늘의 방송스팟, 5 = 결산한 삼각형 기록(영토)
-    public const int CURRENT_VERSION = TerritoryHistory.SaveVersion;
+    // 세이브 포맷 버전. 1 이하 = 배열, 2 = uniqueID+결산, 3 = 누적기록+튜토리얼, 4 = 카페 방치+오늘의 방송스팟, 5 = 결산한 삼각형 기록(영토), 6 = long 포인트 + 원자적 저장
+    public const int CURRENT_VERSION = SaveFileStore.CurrentSaveVersion;
 
     public int version;
-    public int points;
+    public long points;
     // 캐릭터 보유 수. 키 = CharacterSO.uniqueID
     public Dictionary<string, int> characters;
     // 구버전 필드. 마이그레이션 때 읽기만 하고 더 이상 쓰지 않는다
@@ -527,7 +540,7 @@ public class PlayerData
     public int MaxPins;
     public bool HasResolvedToday;
     public int totalTrianglesSettled;
-    public int bestSingleDayScore;
+    public long bestSingleDayScore;
     public double largestTriangleAreaSqM;
     public long totalPointsEarned;
     public bool hasCompletedTutorial;
@@ -543,7 +556,7 @@ public class PlayerData
         MapPOIManager.Instance.ResetPOIs();
     }
 
-    public static void SaveProgress(int currentScore, Dictionary<CharacterSO, int> currentCharacters, DateTime LastResetTime)
+    public static void SaveProgress(long currentScore, Dictionary<CharacterSO, int> currentCharacters, DateTime LastResetTime)
     {
         PlayerLifetimeRecords records = GameManager.Instance != null ? GameManager.Instance.LifetimeRecords : null;
         bool tutorialDone = GameManager.Instance != null && GameManager.Instance.HasCompletedTutorial;
@@ -553,7 +566,7 @@ public class PlayerData
     }
 
     public static void SaveProgress(
-        int currentScore,
+        long currentScore,
         Dictionary<CharacterSO, int> currentCharacters,
         DateTime LastResetTime,
         PlayerLifetimeRecords lifetimeRecords,
@@ -565,7 +578,7 @@ public class PlayerData
     }
 
     public static void SaveProgress(
-        int currentScore,
+        long currentScore,
         Dictionary<CharacterSO, int> currentCharacters,
         DateTime LastResetTime,
         PlayerLifetimeRecords lifetimeRecords,
@@ -608,39 +621,67 @@ public class PlayerData
 
 
         string saveFilePath = Path.Combine(Application.persistentDataPath, "playerData.json");
-        File.WriteAllText(saveFilePath, json);
+        SaveFileStore.WriteAtomic(saveFilePath, json);
 
     }
 
 
     public static PlayerData LoadProgress()
     {
-
         string saveFilePath = Path.Combine(Application.persistentDataPath, "playerData.json");
 
-        if (File.Exists(saveFilePath))
-        {
-            string json = File.ReadAllText(saveFilePath);
-            //string json = PlayerPrefs.GetString("Progress", "");
+        SaveLoadResult<PlayerData> result = SaveFileStore.LoadWithRecovery<PlayerData>(
+            saveFilePath,
+            json => JsonConvert.DeserializeObject<PlayerData>(json),
+            data => data.version);
 
-            PlayerData playerData = JsonConvert.DeserializeObject<PlayerData>(json);
-            if (playerData == null)
+        PlayerData playerData;
+        switch (result.Status)
+        {
+            case SaveLoadStatus.Ok:
+                playerData = result.Data;
+                break;
+
+            case SaveLoadStatus.RecoveredFromBackup:
+                playerData = result.Data;
+                NotifyAfterLoad("저장 파일이 손상되어 백업에서 복구했습니다.");
+                break;
+
+            case SaveLoadStatus.QuarantinedCorrupt:
+                Debug.LogWarning($"[PlayerData] Corrupt save quarantined: {result.QuarantinedPath} ({result.ErrorMessage})");
                 playerData = CreateDefaultNewSave();
+                NotifyAfterLoad("저장 파일을 불러올 수 없어 새 데이터로 시작합니다. (손상 파일 보관됨)");
+                break;
 
-            playerData.MigrateIfNeeded();
+            case SaveLoadStatus.NewerVersionDetected:
+                Debug.LogWarning($"[PlayerData] Save version {result.DetectedVersion} is newer than {CURRENT_VERSION}; writes disabled.");
+                playerData = result.Data;
+                GameManager.Instance.BlockSaveWrites();
+                NotifyAfterLoad("더 최신 버전의 저장 파일입니다. 앱을 업데이트해 주세요.");
+                break;
 
-            playerData.ApplyData();
-
-            return playerData;
+            default:
+                playerData = CreateDefaultNewSave();
+                break;
         }
-        else
-        {
-            PlayerData playerData = CreateDefaultNewSave();
 
-            playerData.ApplyData();
+        playerData.MigrateIfNeeded();
+        playerData.ApplyData();
+        return playerData;
+    }
 
-            return playerData;
-        }
+    private static void NotifyAfterLoad(string message)
+    {
+        if (GameManager.Instance != null)
+            GameManager.Instance.StartCoroutine(PopupNextFrame(message));
+    }
+
+    // 로드 시점에는 CommonPanel/팝업 프리팹이 아직 준비되지 않았을 수 있어 한 프레임 뒤에 띄운다
+    private static IEnumerator PopupNextFrame(string message)
+    {
+        yield return null;
+        if (GameManager.Instance != null)
+            GameManager.Instance.PopupMessage(message);
     }
 
     private static PlayerData CreateDefaultNewSave()
@@ -705,10 +746,18 @@ public class PlayerData
             version = 4;
         }
 
-        if (TerritoryHistory.NeedsUpgrade(version))
+        if (version < 5)
         {
             // v4 and older never stored settled triangles; start with an empty history
             territories ??= new List<TerritoryRecord>();
+            version = 5;
+        }
+
+        if (version < 6)
+        {
+            // v5 -> v6: points/bestSingleDayScore widened to long (JSON numbers are compatible), saves are now atomic
+            points = Math.Max(0L, points);
+            bestSingleDayScore = Math.Max(0L, bestSingleDayScore);
             version = CURRENT_VERSION;
         }
     }

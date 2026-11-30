@@ -807,7 +807,7 @@ namespace Mapbox.Examples
             }
         }
 
-        public int CalculateCharacterAbility()
+        public long CalculateCharacterAbility()
         {
             PinScoreBreakdown breakdown = EvaluateCurrentPins(_areaScore);
             _areaPlus = breakdown.AreaBonusP;
@@ -873,7 +873,7 @@ namespace Mapbox.Examples
             _areaPlus = breakdown.AreaBonusP;
             _multiplier = breakdown.MultiplierX;
             // M9 shape, daily objective, and weekly milestone rewards are additive to the settled pin score.
-            int totalScore = breakdown.TotalScore + depthSummary.TotalBonusPoints;
+            long totalScore = DailyTriangleDepthLogic.CombineTotalScore(breakdown.TotalScore, depthSummary);
 
             if (!_locationDatas.Any(x => x.isDebug))
             {
@@ -895,7 +895,7 @@ namespace Mapbox.Examples
 
             _sliverWarningAcknowledged = false;
             AudioManager.Instance?.PlaySettlementChime();
-            GameManager.Instance.PopupMessage(totalScore, breakdown.BaseAreaRounded, breakdown.AreaBonusRounded, breakdown.MultiplierX);
+            GameManager.Instance.PopupSettlementBreakdown(breakdown, depthSummary, totalScore);
 
             GameManager.Instance.SaveProgress();
             LocalNotificationManager.Instance?.RefreshSchedule();

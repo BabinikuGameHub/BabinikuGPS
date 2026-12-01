@@ -1,3 +1,4 @@
+using BabinikuGPS.Core;
 using Mapbox.Examples;
 using System;
 using System.Collections;
@@ -10,17 +11,17 @@ public class CharPrefabScript : MonoBehaviour
 
     private POICharacterData _poiData;
 
-    // 이 줌에서 크기 배율 1
-    const float REFERENCE_ZOOM = 17f;
-
     private Vector3 _baseScale;
 
     private void Start()
     {
         _baseScale = transform.localScale;
 
-        MapCameraController.Instance.OnZoomChange.AddListener(AdjustCharacterSize);
-        AdjustCharacterSize();
+        if (MapCameraController.Instance != null)
+        {
+            MapCameraController.Instance.OnZoomChange.AddListener(AdjustCharacterSize);
+            AdjustCharacterSize();
+        }
     }
 
     private void OnDestroy()
@@ -50,9 +51,11 @@ public class CharPrefabScript : MonoBehaviour
 
     public void AdjustCharacterSize()
     {
-        // 줌 1단계 = 카메라 높이 2배이므로 2^(17 - zoom)이면 화면상 크기가 일정. 극단 줌에서는 제한
-        // M7: no upper cap any more, so pins keep their screen size all the way out to world scale
-        float s = Mathf.Clamp(Mathf.Pow(2f, REFERENCE_ZOOM - MapCameraController.Instance.Zoom), 0.25f, 1_000_000f);
+        MapCameraController cc = MapCameraController.Instance;
+        if (cc == null) return;
+
+        // 줌 아웃 시 화면 비율을 점진적으로 줄여 국가/세계 줌에서도 핀이 지도를 가리지 않도록
+        float s = MapZoomLogic.PinScale(cc.CameraDistance, cc.ReferenceDistance);
         transform.localScale = _baseScale * s;
     }
 

@@ -49,8 +49,10 @@ public class MapHudController : MonoBehaviour
     private GameObject _sliverDialogGo;
 
     private bool _pulseResolveButton;
-    private bool _hasFixCached = true;
-    private bool _lastLocationEnabled = true;
+    private readonly GpsBannerState _gpsBannerState = new GpsBannerState();
+    private GpsBannerStatus _lastGpsBannerStatus = GpsBannerStatus.Hidden;
+    private double _gpsMonitorStartTime = -1.0;
+    private double _lastGpsEvalTime = -1.0;
     private float _nextGpsPollTime;
     private float _nextEnvRefreshTime;
     private float _nextCountdownRefreshTime;
@@ -632,21 +634,42 @@ public class MapHudController : MonoBehaviour
         if (_gpsBannerGo == null)
             return;
 
-        bool hasFix = PlayerLocationFollower.Instance == null || PlayerLocationFollower.Instance.HasFix;
+        double now = Time.unscaledTimeAsDouble;
+        if (_gpsMonitorStartTime < 0.0)
+        {
+            _gpsMonitorStartTime = now;
+            _lastGpsEvalTime = now;
+        }
+
+        double dt = Math.Max(0.0, now - _lastGpsEvalTime);
+        _lastGpsEvalTime = now;
+
+        PlayerLocationFollower follower = PlayerLocationFollower.Instance;
+        bool hasAnyFix = follower == null || follower.HasFix;
+        double fixAgeSeconds = follower == null ? 0.0 : follower.LastFixAgeSeconds;
+        float accuracyMeters = follower == null ? 0f : follower.LastFixAccuracyMeters;
         bool locationEnabled = Application.isEditor || Input.location.isEnabledByUser;
 
-        if (!force && hasFix == _hasFixCached && locationEnabled == _lastLocationEnabled)
+        GpsBannerStatus status = _gpsBannerState.Evaluate(
+            locationEnabled,
+            hasAnyFix,
+            fixAgeSeconds,
+            accuracyMeters,
+            now - _gpsMonitorStartTime,
+            dt,
+            GpsBannerConfig.Default);
+
+        if (!force && status == _lastGpsBannerStatus)
             return;
 
-        _hasFixCached = hasFix;
-        _lastLocationEnabled = locationEnabled;
+        _lastGpsBannerStatus = status;
 
-        bool showBanner = !hasFix || !locationEnabled;
+        bool showBanner = status != GpsBannerStatus.Hidden;
         _gpsBannerGo.SetActive(showBanner);
         if (!showBanner)
             return;
 
-        _gpsBannerText.text = !locationEnabled
+        _gpsBannerText.text = status == GpsBannerStatus.PermissionOrServiceDisabled
             ? "위치 서비스/권한이 꺼져 있습니다 (기기 설정에서 위치 허용 필요)"
             : "GPS 위치 신호를 찾는 중... (실외에서 더 정확해집니다)";
     }

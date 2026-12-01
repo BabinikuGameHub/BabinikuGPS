@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using BabinikuGPS.Core;
 using TMPro;
 using UnityEngine;
 using UnityEngine.Events;
@@ -9,13 +11,27 @@ using UnityEngine.UI;
 /// "Fonts/ONEMobilePOP SDF" in Resources (ONE Mobile POP), a Static single-atlas SDF font (ASCII + the 2,350 KS X 1001
 /// Hangul + project text, padding 6) that is never written at runtime. Rare characters come from its fallback,
 /// "Fonts/ONEMobilePOP Dynamic SDF". Both are rebuilt by BabinikuGPS/Fonts/Rebuild Korean Font Atlas. GetKoreanFont() is the single entry point.
+/// UGUI text is isolated onto dedicated runtime material instances using BabinikuGPS/UI/TMP Distance Field (hardcoded ZTest Always)
+/// so 3D TextMeshPro.LoadFontAsset() stamping unity_GUIZTestMode=4 onto font.material can never affect Screen Space Overlay text.
 /// </summary>
 public static class UiStyleHelper
 {
     public const string KoreanFontResourcePath = "Fonts/ONEMobilePOP SDF";
+    private static readonly int GuiZTestModeId = Shader.PropertyToID("unity_GUIZTestMode");
 
     private static TMP_FontAsset _koreanFont;
     private static Sprite _cachedRoundedSprite;
+    private static Shader _uiSdfShader;
+    private static readonly Dictionary<Material, Material> _uiSharedMaterials = new Dictionary<Material, Material>();
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStatics()
+    {
+        _koreanFont = null;
+        _cachedRoundedSprite = null;
+        _uiSdfShader = null;
+        _uiSharedMaterials.Clear();
+    }
 
     public static TMP_FontAsset GetKoreanFont()
     {
@@ -31,14 +47,101 @@ public static class UiStyleHelper
         return TMP_Settings.defaultFontAsset;
     }
 
+    /// <summary>
+    /// Dedicated Overlay UI SDF shader (hardcoded ZTest Always, no unconditional clip, camera-independent AA scale).
+    /// Referenced via Resources/UiTmpSdfOverlay.mat so builds never strip it.
+    /// </summary>
+    public static Shader GetUiSdfShader()
+    {
+        if (_uiSdfShader != null)
+            return _uiSdfShader;
+
+        Material holder = Resources.Load<Material>(UiFontShaderLogic.UiOverlayMaterialResourcePath);
+        if (holder != null && holder.shader != null)
+            _uiSdfShader = holder.shader;
+
+        if (_uiSdfShader == null)
+            _uiSdfShader = Shader.Find(UiFontShaderLogic.UiOverlaySdfShaderName);
+
+        if (_uiSdfShader == null)
+            _uiSdfShader = Shader.Find(UiFontShaderLogic.StockOverlaySdfShaderName);
+
+        return _uiSdfShader;
+    }
+
+    /// <summary>
+    /// Returns a dedicated runtime Material instance for UGUI text on the given font asset.
+    /// Never mutates font.material (serialized sub-asset) and isolates UGUI from 3D TextMeshPro.LoadFontAsset().
+    /// </summary>
+    public static Material GetUiSharedMaterial(TMP_FontAsset font)
+    {
+        if (font == null || font.material == null)
+            return null;
+
+        Material source = font.material;
+        if (!Application.isPlaying)
+            return source;
+
+        string shaderName = source.shader != null ? source.shader.name : null;
+        if (!UiFontShaderLogic.ShouldIsolateForOverlayUi(shaderName))
+            return source;
+
+        if (_uiSharedMaterials.TryGetValue(source, out Material cached) && cached != null)
+            return cached;
+
+        Material instance = new Material(source)
+        {
+            name = source.name + " (UI Overlay Runtime)",
+            hideFlags = HideFlags.DontSave
+        };
+
+        Shader uiShader = GetUiSdfShader();
+        if (uiShader != null)
+            instance.shader = uiShader;
+
+        // If source already had unity_GUIZTestMode stamped to 4 (LEqual) before cloning, normalize to Always (8).
+        if (instance.GetFloat(GuiZTestModeId) > 0f)
+            instance.SetFloat(GuiZTestModeId, UiFontShaderLogic.ZTestAlways);
+
+        _uiSharedMaterials[source] = instance;
+        return instance;
+    }
+
+    public static bool IsDedicatedUiMaterial(Material mat)
+    {
+        if (mat == null)
+            return false;
+
+        foreach (KeyValuePair<Material, Material> pair in _uiSharedMaterials)
+        {
+            if (pair.Value == mat)
+                return true;
+        }
+        return false;
+    }
+
+    public static IEnumerable<Material> GetCachedUiMaterials()
+    {
+        foreach (KeyValuePair<Material, Material> pair in _uiSharedMaterials)
+        {
+            if (pair.Value != null)
+                yield return pair.Value;
+        }
+    }
+
     public static void ApplyKoreanFont(TextMeshProUGUI tmp)
     {
         if (tmp == null)
             return;
 
         TMP_FontAsset font = GetKoreanFont();
-        if (font != null)
-            tmp.font = font;
+        if (font == null)
+            return;
+
+        tmp.font = font;
+        Material uiMat = GetUiSharedMaterial(font);
+        if (uiMat != null && tmp.fontSharedMaterial != uiMat)
+            tmp.fontSharedMaterial = uiMat;
     }
 
     public static Sprite GetRoundedSprite()

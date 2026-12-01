@@ -108,10 +108,47 @@ namespace BabinikuGPS.Tests.EditMode
         }
 
         [Test]
+        public void PinScale_ShrinksScreenFractionWhenZoomedOutAndStaysVisibleAtWorldScale()
+        {
+            const float refDist = 115f;
+            float atRef = MapZoomLogic.PinScale(refDist, refDist);
+            float atCity = MapZoomLogic.PinScale(refDist * 16f, refDist);     // zoom 13
+            float atCountry = MapZoomLogic.PinScale(refDist * 2048f, refDist); // zoom 6
+            float atWorld = MapZoomLogic.PinScale(refDist * 32768f, refDist);  // zoom 2
+
+            // Screen size = PinScale / (distance / refDist) shrinks from street to country scale
+            Assert.Less(atCountry / 2048f, atCity / 16f);
+            Assert.Less(atCity / 16f, atRef);
+            // Still visible (constant small screen fraction) at world scale
+            Assert.AreEqual(atCountry / 2048f, atWorld / 32768f, 1e-4f);
+            Assert.Greater(atWorld / 32768f, 0.15f);
+            Assert.Less(atCountry / 2048f, 0.30f);
+        }
+
+        [Test]
+        public void PinScale_IsMonotonicWithDistanceAndHandlesInvalidInputs()
+        {
+            const float refDist = 115f;
+            float previous = MapZoomLogic.PinScale(refDist * 0.25f, refDist);
+            for (float z = 18.5f; z >= 2f; z -= 0.5f)
+            {
+                float dist = refDist * (float)Math.Pow(2d, 17d - z);
+                float s = MapZoomLogic.PinScale(dist, refDist);
+                Assert.GreaterOrEqual(s, previous - 1e-5f, $"zoom {z}");
+                previous = s;
+            }
+
+            Assert.Greater(MapZoomLogic.PinScale(0f, refDist), 0f);
+            Assert.Greater(MapZoomLogic.PinScale(refDist, 0f), 0f);
+            Assert.Greater(MapZoomLogic.PinScale(float.NaN, refDist), 0f);
+            Assert.Greater(MapZoomLogic.PinScale(float.PositiveInfinity, refDist), 0f);
+        }
+
+        [Test]
         public void NearClip_GrowsWithDistanceButStaysUsable()
         {
             Assert.AreEqual(0.3f, MapZoomLogic.NearClipForDistance(115f), 1e-4f);
-            Assert.Greater(MapZoomLogic.NearClipForDistance(3_000_000f), 1000f);
+            Assert.GreaterOrEqual(MapZoomLogic.NearClipForDistance(3_000_000f), 60_000f);
             Assert.Less(MapZoomLogic.NearClipForDistance(3_000_000f), 3_000_000f);
         }
 

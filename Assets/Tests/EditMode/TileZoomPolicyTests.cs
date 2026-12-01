@@ -93,9 +93,10 @@ namespace BabinikuGPS.Tests.EditMode
         // ---- holding old tiles --------------------------------------------------------------------------
 
         [Test]
-        public void HoldOldTiles_OnlyWhenTheZoomLevelChanges()
+        public void HoldOldTiles_OnlyWhenZoomingIn()
         {
-            Assert.IsTrue(TileZoomPolicy.ShouldHoldOldTiles(15, 14));
+            Assert.IsFalse(TileZoomPolicy.ShouldHoldOldTiles(15, 14));
+            Assert.IsFalse(TileZoomPolicy.ShouldHoldOldTiles(16, 7));
             Assert.IsTrue(TileZoomPolicy.ShouldHoldOldTiles(10, 13));
             Assert.IsFalse(TileZoomPolicy.ShouldHoldOldTiles(15, 15));
         }

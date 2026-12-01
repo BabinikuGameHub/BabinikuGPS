@@ -30,6 +30,11 @@ namespace BabinikuGPS.Core
         private const float FullStepAboveZoom = 14f;
         private const float MaxStepMultiplier = 3f;
 
+        private const float PinMinScale = 0.25f;
+        private const float PinNearScreenFactor = 0.7f;
+        private const float PinFarScreenFactor = 0.22f;
+        private const float PinShrinkZoomSpan = 11f;
+
         public static float ClampZoom(float zoom)
         {
             if (float.IsNaN(zoom))
@@ -103,10 +108,33 @@ namespace BabinikuGPS.Core
             return cameraDistance / referenceDistance;
         }
 
+        /// <summary>
+        /// Scale factor for placed character pins. Tapers the screen-space footprint as the camera
+        /// zooms out so street-sized sprites stay crisp at country/world scale without dominating the map.
+        /// </summary>
+        public static float PinScale(float cameraDistance, float referenceDistance)
+        {
+            if (referenceDistance <= 0f || cameraDistance <= 0f ||
+                float.IsNaN(cameraDistance) || float.IsNaN(referenceDistance) ||
+                float.IsInfinity(cameraDistance) || float.IsInfinity(referenceDistance))
+                return PinNearScreenFactor;
+
+            float ratio = cameraDistance / referenceDistance;
+            if (ratio <= 1f)
+                return Math.Max(PinMinScale, ratio * PinNearScreenFactor);
+
+            double zoomOutSteps = Math.Log(ratio, 2d);
+            float t = SmoothStep(Math.Min(1f, (float)(zoomOutSteps / PinShrinkZoomSpan)));
+            float screenFactor = Lerp(PinNearScreenFactor, PinFarScreenFactor, t);
+            return Math.Max(PinMinScale, ratio * screenFactor);
+        }
+
         /// <summary>Near plane that grows with camera distance so the depth buffer still works at world scale.</summary>
         public static float NearClipForDistance(float cameraDistance)
         {
-            return Math.Max(0.3f, cameraDistance * 0.002f);
+            if (cameraDistance <= 500f)
+                return Math.Max(0.3f, cameraDistance * 0.002f);
+            return Math.Max(1f, cameraDistance * 0.03f);
         }
 
         /// <summary>

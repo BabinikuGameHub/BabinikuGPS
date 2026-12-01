@@ -157,6 +157,14 @@ namespace Mapbox.Unity.Location
         /// <returns>The location routine.</returns>
         IEnumerator PollLocationRoutine()
 		{
+			if (null != LocationProviderFactory.Instance && null != LocationProviderFactory.Instance.DefaultLocationProvider)
+			{
+				if (!this.Equals(LocationProviderFactory.Instance.DefaultLocationProvider))
+				{
+					yield break;
+				}
+			}
+
 #if UNITY_EDITOR
 			while (!UnityEditor.EditorApplication.isRemoteConnected)
 			{
@@ -196,7 +204,7 @@ namespace Mapbox.Unity.Location
 
 
 			_currentLocation.IsLocationServiceInitializing = true;
-			_locationService.Start(_desiredAccuracyInMeters, _updateDistanceInMeters);
+			_locationService.Start(_desiredAccuracyInMeters, Mathf.Max(_updateDistanceInMeters, 1.5f));
 			Input.compass.enabled = true;
 
 			int maxWait = 20;
@@ -333,9 +341,9 @@ namespace Mapbox.Unity.Location
 							// atan2 increases angle CCW, flip sign of latDiff to get CW
 							double latDiff = -(_lastPositions[i].x - _lastPositions[i - 1].x);
 							double lngDiff = _lastPositions[i].y - _lastPositions[i - 1].y;
-							// +90.0 to make top (north) 0°
+							// +90.0 to make top (north) 0 deg
 							double heading = (Math.Atan2(latDiff, lngDiff) * 180.0 / Math.PI) + 90.0f;
-							// stay within [0..360]° range
+							// stay within [0..360] deg range
 							if (heading < 0) { heading += 360; }
 							if (heading >= 360) { heading -= 360; }
 							lastHeadings[i - 1] = (float)heading;
@@ -344,7 +352,7 @@ namespace Mapbox.Unity.Location
 						_userHeadingSmoothing.Add(lastHeadings[0]);
 						float finalHeading = (float)_userHeadingSmoothing.Calculate();
 
-						//fix heading to have 0° for north, 90° for east, 180° for south and 270° for west
+						//fix heading to have 0 deg for north, 90 deg for east, 180 deg for south and 270 deg for west
 						finalHeading = finalHeading >= 180.0f ? finalHeading - 180.0f : finalHeading + 180.0f;
 
 

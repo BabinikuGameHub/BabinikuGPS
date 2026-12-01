@@ -19,7 +19,7 @@ namespace BabinikuGPS.Core
         public const float PauseSeconds = 0.2f;
 
         /// <summary>Held old tiles are dropped after this long even if the new ones are not finished.</summary>
-        public const float MaxHoldSeconds = 4f;
+        public const float MaxHoldSeconds = 2f;
 
         public static int TargetTileZoom(float renderZoom)
         {
@@ -51,10 +51,13 @@ namespace BabinikuGPS.Core
             return zooms;
         }
 
-        /// <summary>Old tiles are kept on screen only when the zoom level actually changes (not when panning).</summary>
+        /// <summary>
+        /// Hold old tiles only when zooming in (coarse tiles sit cleanly under incoming detail).
+        /// Zooming out drops close-zoom tiles at once so their roads/buildings never cover the far view.
+        /// </summary>
         public static bool ShouldHoldOldTiles(int previousTileZoom, int newTileZoom)
         {
-            return previousTileZoom != newTileZoom;
+            return newTileZoom > previousTileZoom;
         }
 
         public static bool ShouldReleaseHeldTiles(bool allNewTilesBuilt, float heldSeconds)

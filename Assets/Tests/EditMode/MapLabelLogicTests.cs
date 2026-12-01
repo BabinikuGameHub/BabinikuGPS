@@ -346,5 +346,21 @@ namespace BabinikuGPS.Tests.EditMode
         {
             Assert.AreEqual(25, MapLabelLogic.DefaultMaxLabels);
         }
+
+        [Test]
+        public void SafeScreenRect_ExcludesTopAndBottomHudBands()
+        {
+            const float w = 1080f;
+            const float h = 2520f;
+            // Center of map viewport is visible
+            Assert.IsTrue(MapLabelLogic.IsInSafeScreenRect(w * 0.5f, h * 0.5f, w, h, 0.24f, 0.13f, 60f));
+            // Behind top HUD (e.g. country label at y = 0.85 * h) is excluded
+            Assert.IsFalse(MapLabelLogic.IsInSafeScreenRect(w * 0.5f, h * 0.85f, w, h, 0.24f, 0.13f, 60f));
+            // Behind bottom bar (y = 0.08 * h) is excluded
+            Assert.IsFalse(MapLabelLogic.IsInSafeScreenRect(w * 0.5f, h * 0.08f, w, h, 0.24f, 0.13f, 60f));
+            // Past horizontal margin is excluded
+            Assert.IsFalse(MapLabelLogic.IsInSafeScreenRect(-80f, h * 0.5f, w, h, 0.24f, 0.13f, 60f));
+            Assert.IsFalse(MapLabelLogic.IsInSafeScreenRect(w + 80f, h * 0.5f, w, h, 0.24f, 0.13f, 60f));
+        }
     }
 }

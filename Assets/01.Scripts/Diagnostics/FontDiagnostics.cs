@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using BabinikuGPS.Core;
 using TMPro;
 using UnityEngine;
 
@@ -8,15 +9,29 @@ using UnityEngine;
 /// Development-build / Editor diagnostics for text rendering. Logs every loaded TMP font asset's atlas count, glyph count and
 /// atlas fill, collects "character not found" warnings, and saves the atlas textures as PNG to
 /// persistentDataPath/font-diag/. Dump happens 60 s after start, then on a 4-finger touch (or F9 in the Editor).
+/// Also draws a compact bottom-left readout of graphics API, active UI shader/material isolation, unity_GUIZTestMode
+/// (font asset vs UI instance vs global), _ScreenParams sampled during Canvas.willRenderCanvases, and Canvas.scaleFactor.
 /// </summary>
 public class FontDiagnostics : MonoBehaviour
 {
     private const float FirstDumpSeconds = 60f;
+    private static readonly int GuiZTestModeId = Shader.PropertyToID("unity_GUIZTestMode");
+    private static readonly int ScreenParamsId = Shader.PropertyToID("_ScreenParams");
 
     private readonly HashSet<string> _missing = new HashSet<string>();
     private int _missingWarnings;
     private bool _firstDumpDone;
     private bool _touchLatch;
+    private bool _threeLatch;
+
+    private Vector4 _canvasScreenParams;
+    private float _canvasGlobalZTest = UiFontShaderLogic.ZTestUnset;
+    private float _canvasScaleFactor = 1f;
+    private Canvas _cachedRootCanvas;
+    private TextMeshProUGUI _cachedSampleUiText;
+    private float _nextSampleRefreshTime;
+    private GUIStyle _apiStyle;
+    private Texture2D _bgTex;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     private static void Create()
@@ -32,11 +47,38 @@ public class FontDiagnostics : MonoBehaviour
     private void OnEnable()
     {
         Application.logMessageReceived += OnLog;
+        Canvas.willRenderCanvases += OnWillRenderCanvases;
     }
 
     private void OnDisable()
     {
         Application.logMessageReceived -= OnLog;
+        Canvas.willRenderCanvases -= OnWillRenderCanvases;
+    }
+
+    private void OnDestroy()
+    {
+        if (_bgTex != null)
+        {
+            Destroy(_bgTex);
+            _bgTex = null;
+        }
+    }
+
+    private void OnWillRenderCanvases()
+    {
+        _canvasScreenParams = Shader.GetGlobalVector(ScreenParamsId);
+        float globalZ = Shader.GetGlobalFloat(GuiZTestModeId);
+        _canvasGlobalZTest = globalZ > 0f ? globalZ : UiFontShaderLogic.ZTestUnset;
+
+        if (_cachedRootCanvas == null)
+        {
+            Canvas canvas = FindObjectOfType<Canvas>();
+            if (canvas != null)
+                _cachedRootCanvas = canvas.rootCanvas;
+        }
+        if (_cachedRootCanvas != null)
+            _canvasScaleFactor = _cachedRootCanvas.scaleFactor;
     }
 
     private void OnLog(string condition, string stackTrace, LogType type)
@@ -49,40 +91,117 @@ public class FontDiagnostics : MonoBehaviour
             _missing.Add(condition.Length > 160 ? condition.Substring(0, 160) : condition);
     }
 
-    private bool _threeLatch;
-    private static bool _mobileShader;
-
     private static void ToggleShader()
     {
-        _mobileShader = !_mobileShader;
-        Shader shader = Shader.Find(_mobileShader ? "TextMeshPro/Mobile/Distance Field" : "TextMeshPro/Distance Field");
+        TMP_FontAsset korean = UiStyleHelper.GetKoreanFont();
+        Material currentMat = korean != null ? UiStyleHelper.GetUiSharedMaterial(korean) : null;
+        if (currentMat == null && korean != null)
+            currentMat = korean.material;
+
+        string currentName = currentMat != null && currentMat.shader != null ? currentMat.shader.name : null;
+        string nextName = UiFontShaderLogic.NextDebugShaderName(currentName);
+
+        Shader shader = nextName == UiFontShaderLogic.UiOverlaySdfShaderName
+            ? UiStyleHelper.GetUiSdfShader()
+            : Shader.Find(nextName);
         if (shader == null)
         {
-            Debug.LogWarning("[FontDiagnostics] shader not in build");
+            Debug.LogWarning("[FontDiagnostics] shader not in build: " + nextName);
             return;
         }
-        foreach (TMP_FontAsset font in Resources.FindObjectsOfTypeAll<TMP_FontAsset>())
+
+        // Update all dedicated UI runtime materials first so UGUI switches without mutating font assets.
+        bool updatedUi = false;
+        foreach (Material uiMat in UiStyleHelper.GetCachedUiMaterials())
         {
-            if (font != null && font.material != null && !font.material.shader.name.Contains("Overlay"))
-                font.material.shader = shader;
+            uiMat.shader = shader;
+            updatedUi = true;
         }
-        foreach (TMP_Text text in FindObjectsOfType<TMP_Text>())
+
+        if (!updatedUi && !Application.isEditor)
+        {
+            foreach (TMP_FontAsset font in Resources.FindObjectsOfTypeAll<TMP_FontAsset>())
+            {
+                if (font != null && font.material != null && font.material.shader != null &&
+                    UiFontShaderLogic.ShouldIsolateForOverlayUi(font.material.shader.name))
+                {
+                    font.material.shader = shader;
+                }
+            }
+        }
+
+        foreach (TextMeshProUGUI text in FindObjectsOfType<TextMeshProUGUI>(true))
             text.SetAllDirty();
+
         Debug.Log("[FontDiagnostics] UI font shader: " + shader.name);
     }
 
-    private GUIStyle _apiStyle;
+    private string BuildOverlayReadout()
+    {
+        TMP_FontAsset korean = UiStyleHelper.GetKoreanFont();
+        Material fontMat = korean != null ? korean.material : null;
+        float fontZ = ReadZTest(fontMat);
 
-    // Graphics API tag (bottom-left), so a device screenshot proves which API the build actually ran on
+        if (_cachedSampleUiText == null || Time.realtimeSinceStartup >= _nextSampleRefreshTime)
+        {
+            _nextSampleRefreshTime = Time.realtimeSinceStartup + 1f;
+            _cachedSampleUiText = FindObjectOfType<TextMeshProUGUI>();
+        }
+
+        Material uiMat = _cachedSampleUiText != null ? _cachedSampleUiText.fontSharedMaterial : null;
+        if (uiMat == null && korean != null)
+            uiMat = UiStyleHelper.GetUiSharedMaterial(korean);
+
+        string uiShaderName = uiMat != null && uiMat.shader != null ? uiMat.shader.name : null;
+        bool isDedicated = UiStyleHelper.IsDedicatedUiMaterial(uiMat);
+        float uiZ = ReadZTest(uiMat);
+
+        return UiFontShaderLogic.FormatDiagnosticsOverlay(
+            SystemInfo.graphicsDeviceType.ToString(),
+            uiShaderName,
+            isDedicated,
+            fontZ,
+            uiZ,
+            _canvasGlobalZTest,
+            Screen.width,
+            Screen.height,
+            _canvasScreenParams.x,
+            _canvasScreenParams.y,
+            _canvasScaleFactor);
+    }
+
+    private static float ReadZTest(Material mat)
+    {
+        if (mat == null)
+            return UiFontShaderLogic.ZTestUnset;
+        float v = mat.GetFloat(GuiZTestModeId);
+        return v > 0f ? v : UiFontShaderLogic.ZTestUnset;
+    }
+
+    // Bottom-left dev readout: proves graphics API, shader/material isolation, unity_GUIZTestMode, and _ScreenParams in one screenshot.
     private void OnGUI()
     {
         if (_apiStyle == null)
         {
-            _apiStyle = new GUIStyle(GUI.skin.label) { fontSize = Mathf.Max(14, Screen.height / 90) };
+            _bgTex = new Texture2D(1, 1, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave };
+            _bgTex.SetPixel(0, 0, new Color(0f, 0f, 0f, 0.58f));
+            _bgTex.Apply();
+
+            _apiStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = Mathf.Max(14, Screen.height / 95),
+                wordWrap = false,
+                padding = new RectOffset(6, 6, 3, 3)
+            };
             _apiStyle.normal.textColor = Color.white;
+            _apiStyle.normal.background = _bgTex;
         }
-        float h = _apiStyle.fontSize * 1.6f;
-        GUI.Label(new Rect(8f, Screen.height - h - 4f, Screen.width * 0.6f, h), "API=" + SystemInfo.graphicsDeviceType, _apiStyle);
+
+        string text = BuildOverlayReadout();
+        float lineHeight = _apiStyle.fontSize * 1.35f;
+        float h = lineHeight * 2f + 10f;
+        float w = Mathf.Min(Screen.width - 16f, _apiStyle.fontSize * 34f);
+        GUI.Label(new Rect(8f, Screen.height - h - 4f, w, h), text, _apiStyle);
     }
 
     private void Update()
@@ -98,10 +217,9 @@ public class FontDiagnostics : MonoBehaviour
             Dump("four-finger-touch");
         _touchLatch = fourFingers;
 
-        // 3-finger touch (device only): flip every font material between the full and the Mobile SDF shader, to
-        // check on the phone whether the Mobile shader is what breaks the UI text
+        // 3-finger touch (device only): cycle UI materials across UiSdf -> Stock DF -> Mobile SDF for live A/B checks.
         bool threeFingers = Input.touchCount == 3;
-        if (threeFingers && !_threeLatch && !Application.isEditor) // in the Editor this would rewrite the font asset
+        if (threeFingers && !_threeLatch && !Application.isEditor)
             ToggleShader();
         _threeLatch = threeFingers;
 
@@ -113,6 +231,10 @@ public class FontDiagnostics : MonoBehaviour
     {
         StringBuilder sb = new StringBuilder();
         sb.AppendLine($"Font diagnostics ({reason}) at {System.DateTime.Now:HH:mm:ss}, platform {Application.platform}, GPU {SystemInfo.graphicsDeviceType}");
+
+        FontDiagnostics self = FindObjectOfType<FontDiagnostics>();
+        if (self != null)
+            sb.AppendLine("Overlay readout: " + self.BuildOverlayReadout().Replace("\n", " | "));
 
         string dir = Path.Combine(Application.persistentDataPath, "font-diag");
         try { Directory.CreateDirectory(dir); } catch { }
@@ -126,8 +248,11 @@ public class FontDiagnostics : MonoBehaviour
             int atlases = font.atlasTextures != null ? font.atlasTextures.Length : 0;
             int glyphs = font.glyphTable != null ? font.glyphTable.Count : 0;
             int chars = font.characterTable != null ? font.characterTable.Count : 0;
+            string sh = font.material != null && font.material.shader != null ? font.material.shader.name : "null";
+            float matZ = ReadZTest(font.material);
             sb.AppendLine($"- {font.name}: mode={font.atlasPopulationMode} multiAtlas={font.isMultiAtlasTexturesEnabled} atlases={atlases} " +
-                          $"glyphs={glyphs} chars={chars} atlas={font.atlasWidth}x{font.atlasHeight} padding={font.atlasPadding} render={font.atlasRenderMode}");
+                          $"glyphs={glyphs} chars={chars} atlas={font.atlasWidth}x{font.atlasHeight} padding={font.atlasPadding} render={font.atlasRenderMode} " +
+                          $"shader={sh} matZ={matZ}");
 
             // Fill per atlas: lowest free row estimated from glyph rects
             int[] maxRow = new int[Mathf.Max(1, atlases)];
@@ -150,7 +275,6 @@ public class FontDiagnostics : MonoBehaviour
             }
         }
 
-        var self = FindObjectOfType<FontDiagnostics>();
         if (self != null)
         {
             sb.AppendLine($"missing-glyph warnings so far: {self._missingWarnings} ({self._missing.Count} distinct)");

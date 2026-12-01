@@ -210,6 +210,11 @@ namespace Mapbox.Unity.MeshGeneration.Data
 			}
 
 			gameObject.SetActive(false);
+			for (int i = 0; i < transform.childCount; i++)
+			{
+				transform.GetChild(i).gameObject.SetActive(false);
+			}
+			transform.localScale = Vector3.one;
 			IsRecycled = true;
 
 			// Reset internal state.

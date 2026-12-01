@@ -12,6 +12,7 @@ public class MapTileHoldManager : MonoBehaviour
 {
     private AbstractMap _map;
     private Mapbox.Utils.Vector2d _centerAtHold;
+    private int _zoomAtHold;
     private bool _tracking;
 
     /// <summary>Diagnostics: how many held-tile releases happened and how long the last hold lasted.</summary>
@@ -38,10 +39,11 @@ public class MapTileHoldManager : MonoBehaviour
         {
             _tracking = true;
             _centerAtHold = _map.CenterLatitudeLongitude;
+            _zoomAtHold = _map.AbsoluteZoom;
         }
 
         float held = Time.realtimeSinceStartup - _map.HeldSince;
-        bool recentred = !_map.CenterLatitudeLongitude.Equals(_centerAtHold);
+        bool recentred = !_map.CenterLatitudeLongitude.Equals(_centerAtHold) || _map.AbsoluteZoom != _zoomAtHold;
         bool allBuilt = AllCurrentTilesBuilt();
 
         if (recentred || TileZoomPolicy.ShouldReleaseHeldTiles(allBuilt, held))

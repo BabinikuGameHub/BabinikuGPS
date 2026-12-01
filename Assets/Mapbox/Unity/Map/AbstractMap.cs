@@ -944,6 +944,10 @@ namespace Mapbox.Unity.Map
 
 				bool hold = HoldOldTilesOnNextChange;
 				HoldOldTilesOnNextChange = false;
+				if (hold && _heldTiles.Count > 0)
+				{
+					ReleaseHeldTiles();
+				}
 				foreach (var t2r in tilesToProcess)
 				{
 					if (hold && t2r.Z != AbsoluteZoom && _activeTiles.ContainsKey(t2r))

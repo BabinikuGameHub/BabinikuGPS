@@ -71,6 +71,20 @@ public class FontDiagnostics : MonoBehaviour
         Debug.Log("[FontDiagnostics] UI font shader: " + shader.name);
     }
 
+    private GUIStyle _apiStyle;
+
+    // Graphics API tag (bottom-left), so a device screenshot proves which API the build actually ran on
+    private void OnGUI()
+    {
+        if (_apiStyle == null)
+        {
+            _apiStyle = new GUIStyle(GUI.skin.label) { fontSize = Mathf.Max(14, Screen.height / 90) };
+            _apiStyle.normal.textColor = Color.white;
+        }
+        float h = _apiStyle.fontSize * 1.6f;
+        GUI.Label(new Rect(8f, Screen.height - h - 4f, Screen.width * 0.6f, h), "API=" + SystemInfo.graphicsDeviceType, _apiStyle);
+    }
+
     private void Update()
     {
         if (!_firstDumpDone && Time.realtimeSinceStartup > FirstDumpSeconds)

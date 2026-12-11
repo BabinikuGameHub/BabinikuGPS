@@ -1,4 +1,5 @@
 using System;
+using System.Reflection;
 using BabinikuGPS.Core;
 using NUnit.Framework;
 
@@ -103,6 +104,37 @@ namespace BabinikuGPS.Tests.EditMode
             EconomyConfig config = EconomyConfig.Default;
             Assert.AreEqual(14000, EconomyCurve.ApplyFirstWeekBoost(5000, 2000, 0, config));
             Assert.AreEqual(7000, EconomyCurve.ApplyFirstWeekBoost(5000, 2000, 7, config));
+        }
+
+        [Test]
+        public void EvaluateEconomyExposesCurvedBaseAsPointsNotArea()
+        {
+            PinScoreBreakdown breakdown = PinScoringEngine.EvaluateEconomy(
+                EquilateralArea(200), 200, Array.Empty<PinAbilityStep>(), EconomyConfig.Default);
+            PropertyInfo roundedPoints = typeof(PinScoreBreakdown).GetProperty("BasePointsRounded");
+            Assert.IsNotNull(roundedPoints, "Score breakdown must name its curved base value as points.");
+            Assert.AreEqual(1995L, roundedPoints.GetValue(breakdown));
+        }
+
+        [Test]
+        public void LegTaper_AtTenKmProducesBetweenOneAndOnePointFiveTimesFiveKmScore()
+        {
+            EconomyConfig config = EconomyConfig.Default;
+            long fiveKm = EconomyCurve.CalculateWalkPoints(EquilateralArea(5000), 1, 5000, 0, config, 7);
+            long tenKm = EconomyCurve.CalculateWalkPoints(EquilateralArea(10000), 1, 10000, 0, config, 7);
+            Assert.That((double)tenKm / fiveKm, Is.InRange(1.0, 1.5));
+        }
+
+        [Test]
+        public void FirstWeekBoost_EndsAtTheDayEightFourAmBoundary()
+        {
+            DateTime created = new DateTime(2026, 12, 1, 4, 0, 0);
+            DateTime beforeDayEight = new DateTime(2026, 12, 9, 3, 59, 0);
+            DateTime dayEight = new DateTime(2026, 12, 9, 4, 0, 0);
+            Assert.AreEqual(7, EconomyCurve.GetCompletedResetDays(created, beforeDayEight));
+            Assert.AreEqual(8, EconomyCurve.GetCompletedResetDays(created, dayEight));
+            Assert.AreEqual(6000, EconomyCurve.ApplyFirstWeekBoost(6000, 0, 7, EconomyConfig.Default));
+            Assert.AreEqual(6000, EconomyCurve.ApplyFirstWeekBoost(6000, 0, 8, EconomyConfig.Default));
         }
 
         private static double EquilateralArea(double side) => Math.Sqrt(3) * side * side / 4;

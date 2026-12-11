@@ -71,6 +71,14 @@ namespace BabinikuGPS.Tests.EditMode
             IsCancelled(NotificationScheduleLogic.BuildPlan(Input(Local(1), claimTicks: futureClaim.Ticks)), NotificationType.TipJarFull);
         }
 
+        [Test]
+        public void TipJarNotification_UsesConfiguredAccumulationCap()
+        {
+            DateTime claim = new DateTime(2026, 11, 19, 0, 0, 0, DateTimeKind.Utc);
+            NotificationPlan plan = NotificationScheduleLogic.BuildPlan(Input(Local(7), claimTicks: claim.Ticks), 6.0);
+            IsCancelled(plan, NotificationType.TipJarFull);
+        }
+
         [TestCase(3, 8)]
         [TestCase(5, 8)]
         [TestCase(8, 8)]

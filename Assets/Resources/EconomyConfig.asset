@@ -19,6 +19,8 @@ MonoBehaviour:
   firstWeekMultiplier: 2
   firstWeekDays: 7
   newSavePoints: 10000
+  singlePullCost: 1000
+  tenPullCost: 10000
   lv1CafeHourlyRate: 30
   lv2CafeHourlyRate: 90
   lv3CafeHourlyRate: 200
@@ -26,31 +28,48 @@ MonoBehaviour:
   maxCafeExtraCopies: 30
   maxCafeAccumulationHours: 12
   minCafeClaimPoints: 10
-  dailyDepthFirstWeekMultiplier: 2
   damingPBonusLv1: 2600
   damingPBonusLv2: 4800
   damingPBonusLv3: 7500
   kumirPBonusLv1: 900
   kumirPBonusLv2: 1500
   kumirPBonusLv3: 2200
-  biomeBonusPLevel1: 400
-  biomeBonusPLevel2: 700
-  biomeBonusPLevel3: 1200
-  biomeBonusXLevel1: 0.5
-  biomeBonusXLevel2: 1
-  biomeBonusXLevel3: 1.5
-  landmarkSpotBonusP: 800
-  stationSpotBonusP: 1500
+  biomeBonusPLevel1: 100
+  biomeBonusPLevel2: 175
+  biomeBonusPLevel3: 300
+  biomeBonusXLevel1: 0.05
+  biomeBonusXLevel2: 0.1
+  biomeBonusXLevel3: 0.15
+  landmarkSpotBonusP: 100
+  stationSpotBonusP: 200
+  ahabXBonusLv1: 0.5
+  ahabXBonusLv2: 0.75
+  ahabXBonusLv3: 1.5
+  hoshiaXPerOtherLevelLv1: 0.25
+  hoshiaXPerOtherLevelLv2: 0.1875
+  hoshiaXPerOtherLevelLv3: 0.25
+  lemomiXBaseBonusLv1: 0.5
+  lemomiXBaseBonusLv2: 0.75
+  lemomiXBaseBonusLv3: 1.5
+  lemomiXTeamBonusLv1: 0.2
+  lemomiXTeamBonusLv2: 0.3
+  lemomiXTeamBonusLv3: 0.5
+  sorukaXBonusPerMatchingLevelLv1: 0.25
+  sorukaXBonusPerMatchingLevelLv2: 0.375
+  sorukaXBonusPerMatchingLevelLv3: 0.75
+  sarukoXMultiplierLv1: 1.25
+  sarukoXMultiplierLv2: 1.2
+  sarukoXMultiplierLv3: 1.05
   nearEquilateralThreshold: 0.8
   balancedShapeThreshold: 0.65
-  nearEquilateralBonusP: 1500
-  balancedShapeBonusP: 700
-  waterfrontObjectiveRewardP: 1200
-  natureObjectiveRewardP: 1000
-  stationObjectiveRewardP: 1500
-  landmarkObjectiveRewardP: 1000
-  balancedObjectiveRewardP: 1200
-  distinctBiomesObjectiveRewardP: 1200
-  threeDayStreakBonusP: 1500
-  fiveDayStreakBonusP: 3000
-  sevenDayStreakBonusP: 6000
+  nearEquilateralBonusP: 350
+  balancedShapeBonusP: 150
+  waterfrontObjectiveRewardP: 350
+  natureObjectiveRewardP: 300
+  stationObjectiveRewardP: 350
+  landmarkObjectiveRewardP: 250
+  balancedObjectiveRewardP: 300
+  distinctBiomesObjectiveRewardP: 300
+  threeDayStreakBonusP: 300
+  fiveDayStreakBonusP: 500
+  sevenDayStreakBonusP: 800

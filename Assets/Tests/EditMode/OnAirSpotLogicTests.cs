@@ -23,7 +23,7 @@ namespace BabinikuGPS.Tests.EditMode
             Assert.AreEqual(1, firstOrder.Count);
             Assert.AreEqual(1, secondOrder.Count);
             Assert.AreEqual(OnAirSpotCategory.Station, firstOrder[0].Category);
-            Assert.AreEqual(1500, firstOrder[0].BonusP);
+            Assert.AreEqual(200, firstOrder[0].BonusP);
             Assert.AreEqual(firstOrder[0].SpotId, secondOrder[0].SpotId);
             Assert.IsFalse(string.IsNullOrEmpty(firstOrder[0].SpotId));
         }
@@ -73,13 +73,13 @@ namespace BabinikuGPS.Tests.EditMode
             PinAbilityStep spotStep = OnAirSpotLogic.CreateSpotBonusStep(OnAirSpotCategory.Station);
             PinAbilityStep multStep = new PinAbilityStep(null, x => x * 2.0, true);
 
-            // (500 + 1500) * 2 = 4000
+            // (500 + 200) * 2 = 1400
             PinScoreBreakdown result = PinScoringEngine.Evaluate(
                 500.0,
                 new List<PinAbilityStep> { multStep, spotStep });
 
-            Assert.AreEqual(1500.0, result.AreaBonusP, 1e-6);
-            Assert.AreEqual(4000, result.TotalScore);
+            Assert.AreEqual(200.0, result.AreaBonusP, 1e-6);
+            Assert.AreEqual(1400, result.TotalScore);
         }
     }
 }

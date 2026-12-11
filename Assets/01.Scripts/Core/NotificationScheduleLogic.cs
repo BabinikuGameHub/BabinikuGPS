@@ -128,6 +128,9 @@ namespace BabinikuGPS.Core
         };
 
         public static NotificationPlan BuildPlan(NotificationScheduleInput input)
+            => BuildPlan(input, EconomyConfig.Default.maxCafeAccumulationHours);
+
+        public static NotificationPlan BuildPlan(NotificationScheduleInput input, double maxCafeAccumulationHours)
         {
             var schedule = new List<ScheduledNotification>();
             var cancel = new List<NotificationType>();
@@ -156,7 +159,7 @@ namespace BabinikuGPS.Core
                 try { claimUtc = new DateTime(input.LastTipJarClaimUtcTicks, DateTimeKind.Utc); }
                 catch (ArgumentOutOfRangeException) { claimUtc = DateTime.MinValue; }
                 TimeSpan elapsed = nowUtc - claimUtc;
-                TimeSpan cap = TimeSpan.FromHours(CafeIdleBonusLogic.MaxAccumulationHours);
+                TimeSpan cap = TimeSpan.FromHours(Math.Max(0, maxCafeAccumulationHours));
                 if (elapsed < TimeSpan.Zero || elapsed >= cap)
                     cancel.Add(NotificationType.TipJarFull);
                 else

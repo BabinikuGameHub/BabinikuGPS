@@ -141,7 +141,7 @@ public class LocalNotificationManager : MonoBehaviour
             GameManager.Instance.HasCompletedTutorial,
             settledDaysThisWeek);
 
-        NotificationPlan plan = NotificationScheduleLogic.BuildPlan(input);
+        NotificationPlan plan = NotificationScheduleLogic.BuildPlan(input, EconomyConfig.Default.maxCafeAccumulationHours);
 
         _backend.EnsureChannels();
 

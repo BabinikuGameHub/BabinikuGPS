@@ -43,7 +43,6 @@ namespace BabinikuGPS.Core
     /// </summary>
     public static class CafeIdleBonusLogic
     {
-        public const double MaxAccumulationHours = 12.0;
         public const int MinClaimablePoints = 10;
         public const int ExtraCopyRatePerHour = 5;
         public const int MaxCountedExtraCopies = 30;

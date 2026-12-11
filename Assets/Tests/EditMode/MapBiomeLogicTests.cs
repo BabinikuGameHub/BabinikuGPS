@@ -68,7 +68,7 @@ namespace BabinikuGPS.Tests.EditMode
             Assert.IsTrue(MapBiomeLogic.TryCreateBiomeBonusStep(
                 "다밍", 2, true, MapBiomeType.Nature,
                 out PinAbilityStep damingStep, out double addP, out double addX));
-            Assert.AreEqual(700.0, addP, 1e-6);
+            Assert.AreEqual(175.0, addP, 1e-6);
             Assert.AreEqual(0.0, addX, 1e-6);
             Assert.IsFalse(damingStep.IsMultiplicativeX);
 
@@ -76,18 +76,18 @@ namespace BabinikuGPS.Tests.EditMode
                 "사루코", 3, false, MapBiomeType.Waterfront,
                 out PinAbilityStep sarukoBiomeStep, out addP, out double sarukoAddX));
             Assert.AreEqual(0.0, addP, 1e-6);
-            Assert.AreEqual(1.5, sarukoAddX, 1e-6);
+            Assert.AreEqual(0.15, sarukoAddX, 1e-6);
             Assert.IsFalse(sarukoBiomeStep.IsMultiplicativeX);
 
-            // Base 1000 + Daming biome 700 = 1700; X starts 1 + 1.5 (Pass 0) = 2.5; * 2.0 (Pass 1) = 5.0 -> 8500
+            // Base 1000 + P biome 175; X starts 1 + .15 (Pass 0); * 2.0 (Pass 1) = 2.3.
             PinAbilityStep sarukoMainStep = new PinAbilityStep(null, x => x * 2.0, true);
             PinScoreBreakdown breakdown = PinScoringEngine.Evaluate(
                 1000.0,
                 new List<PinAbilityStep> { sarukoMainStep, damingStep, sarukoBiomeStep });
 
-            Assert.AreEqual(700.0, breakdown.AreaBonusP, 1e-6);
-            Assert.AreEqual(5.0, breakdown.MultiplierX, 1e-6);
-            Assert.AreEqual(8500, breakdown.TotalScore);
+            Assert.AreEqual(175.0, breakdown.AreaBonusP, 1e-6);
+            Assert.AreEqual(2.3, breakdown.MultiplierX, 1e-6);
+            Assert.AreEqual(2702, breakdown.TotalScore);
 
             Assert.IsFalse(MapBiomeLogic.TryCreateBiomeBonusStep(
                 "레모미", 3, false, MapBiomeType.Nature,

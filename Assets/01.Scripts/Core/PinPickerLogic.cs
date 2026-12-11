@@ -29,6 +29,13 @@ namespace BabinikuGPS.Core
     /// </summary>
     public static class PinPickerLogic
     {
+        public static bool IsSameBaseName(string left, string right)
+        {
+            string a = CharacterPromotionLogic.NormalizeCharacterBaseName(left);
+            string b = CharacterPromotionLogic.NormalizeCharacterBaseName(right);
+            return !string.IsNullOrEmpty(a) && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+        }
+
         public static List<PinPickerEntry> BuildSortedOwnedList(IEnumerable<PinPickerEntry> entries)
         {
             List<PinPickerEntry> result = new List<PinPickerEntry>();

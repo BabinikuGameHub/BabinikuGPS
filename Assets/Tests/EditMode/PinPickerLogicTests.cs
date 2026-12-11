@@ -37,5 +37,12 @@ namespace BabinikuGPS.Tests.EditMode
             PinPickerEntry entry = new PinPickerEntry("id", "Test", 1, 1, 3);
             Assert.AreEqual(0, entry.AvailableCount);
         }
+
+        [Test]
+        public void IsSameBaseName_RecognizesLevelVariants()
+        {
+            Assert.IsTrue(PinPickerLogic.IsSameBaseName("Saruko Lv1", "Saruko Lv3"));
+            Assert.IsFalse(PinPickerLogic.IsSameBaseName("Saruko", "Kumir"));
+        }
     }
 }

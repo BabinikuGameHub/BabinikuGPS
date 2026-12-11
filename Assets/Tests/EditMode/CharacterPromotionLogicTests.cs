@@ -73,5 +73,14 @@ namespace BabinikuGPS.Tests.EditMode
             Assert.AreEqual("사루코", CharacterPromotionLogic.NormalizeCharacterBaseName("  사루코   lv. 3 "));
             Assert.AreEqual(string.Empty, CharacterPromotionLogic.NormalizeCharacterBaseName("   "));
         }
+
+        [Test]
+        public void FanTokens_OnlyConvertUnneededLevelThreeDuplicates()
+        {
+            Assert.AreEqual(0, FanTokenLogic.GetConvertibleCopies(1, 10, 0));
+            Assert.AreEqual(0, FanTokenLogic.GetConvertibleCopies(2, 10, 0));
+            Assert.AreEqual(0, FanTokenLogic.GetConvertibleCopies(3, 1, 0));
+            Assert.AreEqual(2, FanTokenLogic.GetConvertibleCopies(3, 4, 1));
+        }
     }
 }

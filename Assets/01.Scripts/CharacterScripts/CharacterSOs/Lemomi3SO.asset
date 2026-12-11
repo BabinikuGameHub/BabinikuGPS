@@ -15,7 +15,7 @@ MonoBehaviour:
   uniqueID: 54bbea3c-f23c-432f-b090-9f853fe9fbc1
   CharacterName: "\uB808\uBAA8\uBBF8 lv3"
   CharacterDescription: "\uB124\uC624 \uD64B\uCE74\uC774\uB3C4 \uB2CC\uC790"
-  AbilityDescription: "X\uc5d0 1.5\ub97c \ub354\ud569\ub2c8\ub2e4. \ub2e4\ub978 \ub450 \ud540\uc774 P \ud540\uc774\uba74 0.5\ub97c \ucd94\uac00\ud569\ub2c8\ub2e4."
+  AbilityDescription: "X\uc5d0 1.0\uc744 \ub354\ud569\ub2c8\ub2e4. \ub2e4\ub978 \ub450 \ud540\uc774 P \ud540\uc774\uba74 0.6\uc744 \ucd94\uac00\ud569\ub2c8\ub2e4."
   Level: 3
   Type: 1
   CharacterSprite: {fileID: 21300000, guid: f793792c3bb6e9d49aa901423e3389f2, type: 3}

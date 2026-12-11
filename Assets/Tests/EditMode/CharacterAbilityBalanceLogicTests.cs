@@ -8,8 +8,8 @@ namespace BabinikuGPS.Tests.EditMode
     {
         private static readonly string[] XFamilies = { "Ahab", "Hoshia", "Lemomi", "Soruka", "Saruko" };
 
-        [TestCase(1, 2.0, 2.5)]
-        [TestCase(2, 2.7, 3.3)]
+        [TestCase(1, 2.25, 2.55)]
+        [TestCase(2, 3.0, 3.55)]
         [TestCase(3, 4.0, 4.0)]
         public void RealUniqueFamilyXSquadsFollowPlannerMultiplierTargets(int level, double minimum, double maximum)
         {

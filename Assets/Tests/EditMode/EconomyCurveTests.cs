@@ -9,44 +9,60 @@ namespace BabinikuGPS.Tests.EditMode
     public class EconomyCurveTests
     {
         [Test]
-        public void WalkSimulation_MatchesFirstWeekAndSteadyBands()
+        public void WalkSimulation_RealLv1XSquadMatchesFirstWeekAndSteadyBands()
         {
             EconomyConfig config = EconomyConfig.Default;
-            double area200 = EquilateralArea(200);
-            long steady = EconomyCurve.CalculateWalkPoints(area200, 3.0, 200, 0, config, int.MaxValue);
-            long boosted = EconomyCurve.CalculateWalkPoints(area200, 3.0, 200, 0, config, 0);
+            long steady = SquadHarness.BestScore(200, 1, SquadHarness.XFamilies);
+            long boosted = EconomyCurve.ApplyFirstWeekBoost(steady, 0, 0, config);
             Assert.That(steady, Is.InRange(5000, 10000));
             Assert.That(boosted, Is.InRange(10000, 20000));
-            Assert.That(Math.Abs(boosted - steady * 2), Is.LessThanOrEqualTo(1));
-            long threeKm = EconomyCurve.CalculateWalkPoints(EquilateralArea(3000), 3.0, 3000, 0, config, int.MaxValue);
+            long threeKm = SquadHarness.BestScore(3000, 1, SquadHarness.XFamilies);
             Assert.LessOrEqual(threeKm, steady * 5);
         }
 
+        [TestCase(100)]
+        [TestCase(200)]
+        [TestCase(500)]
+        [TestCase(3000)]
+        public void BestLv3SquadPaysAtMostThreeTimesTheBestLv1Squad(int side)
+        {
+            long lv1 = SquadHarness.BestScore(side, 1, SquadHarness.AllFamilies);
+            long lv3 = SquadHarness.BestScore(side, 3, SquadHarness.AllFamilies);
+            TestContext.WriteLine($"{side}m best Lv1={lv1}P best Lv3={lv3}P ratio={(double)lv3 / lv1:0.00}");
+            Assert.Greater(lv3, lv1);
+            Assert.LessOrEqual(lv3, lv1 * 3);
+        }
+
         [Test]
-        public void SimulationTable_ReportsPOnlyAndXSquadTotals()
+        public void LegTaper_ScoreNeverDecreasesFromOneToThirtyKm()
         {
             EconomyConfig config = EconomyConfig.Default;
-            int[] sides = { 100, 200, 500, 3000 };
-            double[] squadMultipliers = { 1.0, 3.0, 4.0 };
-            string[] squadNames = { "P-only baseline", "Lv1 X baseline", "Lv3 X cap" };
-            foreach (int side in sides)
+            long previous = 0;
+            for (int meters = 1000; meters <= 30000; meters += 100)
             {
-                double area = EquilateralArea(side);
+                long score = EconomyCurve.CalculateWalkPoints(EquilateralArea(meters), 1, meters, 0, config, 7);
+                Assert.GreaterOrEqual(score, previous, meters + " m");
+                previous = score;
+            }
+        }
+
+        [Test]
+        public void SimulationTable_ReportsPHeavyAndXSquadTotals()
+        {
+            foreach (int side in new[] { 100, 200, 500, 3000 })
+            {
                 string row = side + "m";
-                for (int i = 0; i < squadMultipliers.Length; i++)
+                foreach (int level in new[] { 1, 3 })
                 {
-                    long points = EconomyCurve.CalculateWalkPoints(area, squadMultipliers[i], side, 0,
-                        config, int.MaxValue);
-                    row += $" | {squadNames[i]}={points}P";
+                    long pHeavy = 0;
+                    foreach (string x in SquadHarness.XFamilies)
+                        pHeavy = Math.Max(pHeavy, SquadHarness.Evaluate(side,
+                            new[] { "Daming", "Kumir", x }, new[] { level, level, level }).TotalScore);
+                    long allX = SquadHarness.BestScore(side, level, SquadHarness.XFamilies);
+                    row += $" | Lv{level} P-heavy={pHeavy}P 3-X={allX}P";
                 }
                 TestContext.WriteLine(row);
             }
-
-            long steady = EconomyCurve.CalculateWalkPoints(EquilateralArea(200), 3, 200, 0, config, 7);
-            long boosted = EconomyCurve.CalculateWalkPoints(EquilateralArea(200), 3, 200, 0, config, 0);
-            TestContext.WriteLine($"200m Lv1 X day1={boosted}P day8={steady}P");
-            Assert.That(steady, Is.InRange(5000, 10000));
-            Assert.That(boosted, Is.InRange(10000, 20000));
         }
 
         [Test]
@@ -57,8 +73,7 @@ namespace BabinikuGPS.Tests.EditMode
                 new CafeRosterEntry(1, 1), new CafeRosterEntry(1, 1), new CafeRosterEntry(1, 1)
             });
             int dailyIdle = hourly * 12;
-            long steadyWalk = EconomyCurve.CalculateWalkPoints(EquilateralArea(200), 3, 200, 0,
-                EconomyConfig.Default, 7);
+            long steadyWalk = SquadHarness.BestScore(200, 1, SquadHarness.XFamilies);
             TestContext.WriteLine($"three Lv1 idle/day={dailyIdle}P; steady 200m Lv1 X walk={steadyWalk}P");
             Assert.LessOrEqual(dailyIdle, steadyWalk * 0.5);
         }
@@ -102,7 +117,7 @@ namespace BabinikuGPS.Tests.EditMode
                 EquilateralArea(200), 200, Array.Empty<PinAbilityStep>(), EconomyConfig.Default);
             PropertyInfo roundedPoints = typeof(PinScoreBreakdown).GetProperty("BasePointsRounded");
             Assert.IsNotNull(roundedPoints, "Score breakdown must name its curved base value as points.");
-            Assert.AreEqual(1995L, roundedPoints.GetValue(breakdown));
+            Assert.AreEqual(2101L, roundedPoints.GetValue(breakdown));
         }
 
         [Test]
@@ -117,13 +132,13 @@ namespace BabinikuGPS.Tests.EditMode
         [Test]
         public void FirstWeekBoost_EndsAtTheDayEightFourAmBoundary()
         {
+            // Day 1 starts at Dec 1 04:00, so day 8 starts at Dec 8 04:00.
             DateTime created = new DateTime(2026, 12, 1, 4, 0, 0);
-            DateTime beforeDayEight = new DateTime(2026, 12, 9, 3, 59, 0);
-            DateTime dayEight = new DateTime(2026, 12, 9, 4, 0, 0);
-            Assert.AreEqual(7, EconomyCurve.GetCompletedResetDays(created, beforeDayEight));
-            Assert.AreEqual(8, EconomyCurve.GetCompletedResetDays(created, dayEight));
-            Assert.AreEqual(6000, EconomyCurve.ApplyFirstWeekBoost(6000, 0, 7, EconomyConfig.Default));
-            Assert.AreEqual(6000, EconomyCurve.ApplyFirstWeekBoost(6000, 0, 8, EconomyConfig.Default));
+            EconomyConfig config = EconomyConfig.Default;
+            Assert.AreEqual(12000, EconomyCurve.CalculateWalkSettlement(
+                6000, 0, created, new DateTime(2026, 12, 8, 3, 59, 0), config));
+            Assert.AreEqual(6000, EconomyCurve.CalculateWalkSettlement(
+                6000, 0, created, new DateTime(2026, 12, 8, 4, 0, 0), config));
         }
 
         private static double EquilateralArea(double side) => Math.Sqrt(3) * side * side / 4;

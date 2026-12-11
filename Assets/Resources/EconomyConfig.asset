@@ -12,7 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 043a86de67925f7448ad8c9294d89534, type: 3}
   m_Name: EconomyConfig
   m_EditorClassIdentifier:
-  pointsPerSqrtSquareMeter: 19
+  pointsPerSqrtSquareMeter: 20
   sqrtAreaSoftCapMeters: 520
   maxSquadMultiplier: 4
   legSoftCapMeters: 5000
@@ -42,24 +42,24 @@ MonoBehaviour:
   biomeBonusXLevel3: 0.15
   landmarkSpotBonusP: 100
   stationSpotBonusP: 200
-  ahabXBonusLv1: 0.5
+  ahabXBonusLv1: 0.55
   ahabXBonusLv2: 0.75
-  ahabXBonusLv3: 1.5
-  hoshiaXPerOtherLevelLv1: 0.25
-  hoshiaXPerOtherLevelLv2: 0.1875
-  hoshiaXPerOtherLevelLv3: 0.25
-  lemomiXBaseBonusLv1: 0.5
-  lemomiXBaseBonusLv2: 0.75
-  lemomiXBaseBonusLv3: 1.5
-  lemomiXTeamBonusLv1: 0.2
-  lemomiXTeamBonusLv2: 0.3
-  lemomiXTeamBonusLv3: 0.5
-  sorukaXBonusPerMatchingLevelLv1: 0.25
+  ahabXBonusLv3: 1.1
+  hoshiaXPerOtherLevelLv1: 0.22
+  hoshiaXPerOtherLevelLv2: 0.25
+  hoshiaXPerOtherLevelLv3: 0.28
+  lemomiXBaseBonusLv1: 0.45
+  lemomiXBaseBonusLv2: 0.65
+  lemomiXBaseBonusLv3: 1
+  lemomiXTeamBonusLv1: 0.3
+  lemomiXTeamBonusLv2: 0.4
+  lemomiXTeamBonusLv3: 0.6
+  sorukaXBonusPerMatchingLevelLv1: 0.275
   sorukaXBonusPerMatchingLevelLv2: 0.375
-  sorukaXBonusPerMatchingLevelLv3: 0.75
-  sarukoXMultiplierLv1: 1.25
-  sarukoXMultiplierLv2: 1.2
-  sarukoXMultiplierLv3: 1.05
+  sorukaXBonusPerMatchingLevelLv3: 0.55
+  sarukoXMultiplierLv1: 1.2
+  sarukoXMultiplierLv2: 1.28
+  sarukoXMultiplierLv3: 1.4
   nearEquilateralThreshold: 0.8
   balancedShapeThreshold: 0.65
   nearEquilateralBonusP: 350

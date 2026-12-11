@@ -1,3 +1,4 @@
+using BabinikuGPS.Core;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
@@ -13,15 +14,15 @@ public class DamingCharacterAbility : CharacterAbility
         {
             if (_level == 1)
             {
-                AdditionValue += 800;
+                AdditionValue += EconomyConfig.Default.damingPBonusLv1;
             }
             else if (_level == 2)
             {
-                AdditionValue += 1800;
+                AdditionValue += EconomyConfig.Default.damingPBonusLv2;
             }
             else if (_level == 3)
             {
-                AdditionValue += 3000;
+                AdditionValue += EconomyConfig.Default.damingPBonusLv3;
             }
         }
 

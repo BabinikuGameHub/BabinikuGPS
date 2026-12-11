@@ -48,13 +48,15 @@ namespace BabinikuGPS.Core
         public const double GridLonStepDeg = 0.0011;
 
         public static int GetBonusP(OnAirSpotCategory category)
+            => GetBonusP(category, EconomyConfig.Default);
+
+        public static int GetBonusP(OnAirSpotCategory category, EconomyConfig config)
         {
+            config = config ?? EconomyConfig.Default;
             switch (category)
             {
-                case OnAirSpotCategory.Landmark:
-                    return LandmarkBonusP;
-                case OnAirSpotCategory.Station:
-                    return StationBonusP;
+                case OnAirSpotCategory.Landmark: return config.landmarkSpotBonusP;
+                case OnAirSpotCategory.Station: return config.stationSpotBonusP;
                 default:
                     return 0;
             }

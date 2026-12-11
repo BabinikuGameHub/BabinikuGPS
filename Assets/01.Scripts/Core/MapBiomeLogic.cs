@@ -173,30 +173,32 @@ namespace BabinikuGPS.Core
         }
 
         public static double GetAdditiveBiomeBonusP(int level)
+            => GetAdditiveBiomeBonusP(level, EconomyConfig.Default);
+
+        public static double GetAdditiveBiomeBonusP(int level, EconomyConfig config)
         {
+            config = config ?? EconomyConfig.Default;
             switch (level)
             {
-                case 1:
-                    return 400.0;
-                case 2:
-                    return 700.0;
-                case 3:
-                    return 1200.0;
+                case 1: return config.biomeBonusPLevel1;
+                case 2: return config.biomeBonusPLevel2;
+                case 3: return config.biomeBonusPLevel3;
                 default:
                     return 0.0;
             }
         }
 
         public static double GetAdditiveBiomeBonusX(int level)
+            => GetAdditiveBiomeBonusX(level, EconomyConfig.Default);
+
+        public static double GetAdditiveBiomeBonusX(int level, EconomyConfig config)
         {
+            config = config ?? EconomyConfig.Default;
             switch (level)
             {
-                case 1:
-                    return 0.5;
-                case 2:
-                    return 1.0;
-                case 3:
-                    return 1.5;
+                case 1: return config.biomeBonusXLevel1;
+                case 2: return config.biomeBonusXLevel2;
+                case 3: return config.biomeBonusXLevel3;
                 default:
                     return 0.0;
             }

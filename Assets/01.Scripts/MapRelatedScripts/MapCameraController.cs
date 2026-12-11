@@ -220,6 +220,8 @@ public class MapCameraController : MonoBehaviour
             MapTileTransition.Instance.CaptureGhosts();
 
         _tileZoom = newTileZoom;
+        if (_mapManager.HeldTileCount > 0)
+            _mapManager.ReleaseHeldTiles();
         if (MapZoomTuning.HoldOldTiles && TileZoomPolicy.ShouldHoldOldTiles(previous, newTileZoom))
             _mapManager.HoldOldTilesOnNextChange = true;
 
@@ -378,7 +380,7 @@ public class MapCameraController : MonoBehaviour
 
         // M7: at world scale the camera is millions of units away, so near/far grow with distance
         _referenceCamera.nearClipPlane = Mathf.Max(_defaultNearClip, MapZoomLogic.NearClipForDistance(distance));
-        _referenceCamera.farClipPlane = Mathf.Max(_defaultFarClip, distance * 4.5f, 1200f);
+        _referenceCamera.farClipPlane = Mathf.Max(_defaultFarClip, distance * 3.3f, 1200f);
     }
 
     private void LateUpdate()

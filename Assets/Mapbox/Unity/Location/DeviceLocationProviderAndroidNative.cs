@@ -199,7 +199,8 @@
 				// BabinikuGPS: removed the SDK's debug toast ("starting location listeners") that popped up on every launch.
 				// _activityContext.Call("runOnUiThread", new AndroidJavaRunnable(() => { _gpsInstance.Call("showMessage", "starting location listeners"); }));
 
-				_gpsInstance.Call("startLocationListeners", _updateDistanceInMeters, _updateTimeInMilliSeconds);
+				float minUpdateDistance = Mathf.Max(_updateDistanceInMeters, 1.5f);
+				_gpsInstance.Call("startLocationListeners", minUpdateDistance, _updateTimeInMilliSeconds);
 			}
 		}
 
@@ -283,7 +284,8 @@
                     SendLocation(_currentLocation);
 					_gpsInstance.Call("stopLocationListeners");
 					yield return _wait5sec;
-					_gpsInstance.Call("startLocationListeners", _updateDistanceInMeters, _updateTimeInMilliSeconds);
+					float minUpdateDistance = Mathf.Max(_updateDistanceInMeters, 1.5f);
+				_gpsInstance.Call("startLocationListeners", minUpdateDistance, _updateTimeInMilliSeconds);
 					yield return _wait1sec;
 					continue;
 				}
@@ -408,26 +410,17 @@
 		/// <param name="locNetwork"></param>
 		private void populateWithBetterLocation(AndroidJavaObject locGps, AndroidJavaObject locNetwork)
 		{
-
-			// check which location is fresher
 			long timestampGps = locGps.Call<long>("getTime");
 			long timestampNet = locNetwork.Call<long>("getTime");
-			if (timestampGps > timestampNet)
-			{
-				populateCurrentLocation(locGps);
-				return;
-			}
-
-			// check which location has better accuracy
 			float accuracyGps = locGps.Call<float>("getAccuracy");
 			float accuracyNet = locNetwork.Call<float>("getAccuracy");
-			if (accuracyGps < accuracyNet)
+
+			if (BabinikuGPS.Core.GpsFixLogic.ShouldPreferGpsOverNetwork(timestampGps, accuracyGps, timestampNet, accuracyNet))
 			{
 				populateCurrentLocation(locGps);
 				return;
 			}
 
-			// default to network
 			populateCurrentLocation(locNetwork);
 		}
 

@@ -1,3 +1,4 @@
+using BabinikuGPS.Core;
 using Mapbox.Unity.Location;
 using Mapbox.Unity.Map;
 using Mapbox.Unity.Utilities;
@@ -24,6 +25,7 @@ public class PlayerLocationFollower : MonoBehaviour
     // 연속으로 이만큼 폐기되거나 이 시간 동안 채택이 없으면 실제 이동으로 보고 받아들임
     [SerializeField] int _maxRejectedFixes = 5;
     [SerializeField] float _maxRejectSeconds = 10f;
+    [SerializeField] float _jitterDeadbandMeters = 1.5f;
 
     [Header("Smoothing")]
     [SerializeField] float _smoothTime = 0.45f;
@@ -33,13 +35,10 @@ public class PlayerLocationFollower : MonoBehaviour
     bool _isInitialized;
     bool _hasFix;
 
+    GpsPositionFilter _filter;
     Vector2d _filteredMeters;      // 필터링된 목표 위치
     Vector2d _displayMeters;       // 화면에 보이는 위치
     Vector2 _velocity;             // _displayMeters - _filteredMeters 오프셋의 SmoothDamp 속도
-
-    Vector2d _lastAcceptedMeters;
-    float _lastAcceptedTime;
-    int _rejectedCount;
 
     bool _initialFlipX;
     Vector3 _lastWorldPosition;
@@ -48,12 +47,19 @@ public class PlayerLocationFollower : MonoBehaviour
     public bool HasFix => _hasFix;
     public Vector2d FilteredLocation => Conversions.MetersToLatLon(_filteredMeters);
     public Vector2d DisplayMeters => _displayMeters;
+    public double LastFixAgeSeconds => _hasFix && _filter != null
+        ? Time.realtimeSinceStartupAsDouble - _filter.LastAcceptedTime
+        : double.PositiveInfinity;
+    public float LastFixAccuracyMeters => _hasFix && _filter != null
+        ? _filter.LastAcceptedAccuracyMeters
+        : 0f;
 
     ILocationProvider _locationProvider;
 
     private void Awake()
     {
         Instance = this;
+        EnsureFilter();
 
         if (_sprite == null)
             _sprite = GetComponentInChildren<SpriteRenderer>();
@@ -70,6 +76,9 @@ public class PlayerLocationFollower : MonoBehaviour
 
         _locationProvider = LocationProviderFactory.Instance.DefaultLocationProvider;
         _locationProvider.OnLocationUpdated += OnLocationUpdated;
+
+        // Seed from CurrentLocation if the provider already emitted its initial cached fix during OnEnable.
+        ProcessLocation(_locationProvider.CurrentLocation, allowStaleInitialFix: true);
     }
 
     private void OnDestroy()
@@ -80,53 +89,61 @@ public class PlayerLocationFollower : MonoBehaviour
 
     void OnLocationUpdated(Location location)
     {
-        if (!location.IsLocationUpdated) return;
-
-        Vector2d fixMeters = Conversions.LatLonToMeters(location.LatitudeLongitude);
-        float now = Time.realtimeSinceStartup;
-
-        if (!_hasFix)
-        {
-            _filteredMeters = fixMeters;
-            _displayMeters = fixMeters;
-            _velocity = Vector2.zero;
-            AcceptFix(fixMeters, now);
-            _hasFix = true;
-            return;
-        }
-
-        // 속도 게이트: 실내/건물 사이에서 튀는 픽스 폐기
-        float elapsed = Mathf.Max(now - _lastAcceptedTime, 0.1f);
-        double groundDistance = GroundDistanceMeters(_lastAcceptedMeters, fixMeters, location.LatitudeLongitude.x);
-        bool tooFast = groundDistance / elapsed > _maxSpeedMetersPerSecond;
-        bool rejectedTooLong = _rejectedCount >= _maxRejectedFixes || now - _lastAcceptedTime > _maxRejectSeconds;
-
-        if (tooFast && !rejectedTooLong)
-        {
-            _rejectedCount++;
-            return;
-        }
-
-        // 정확도가 나쁜 픽스일수록 적게 반영하는 저역통과 필터
-        double blend = Mathf.Clamp01(_referenceAccuracy / Mathf.Max(location.Accuracy, 1f)) * _maxBlend;
-        if (tooFast)
-        {
-            // 오래 폐기된 끝에 받아들이는 경우는 실제로 멀리 이동한 것이므로 바로 따라간다
-            blend = 1.0;
-        }
-
-        _filteredMeters = new Vector2d(
-            _filteredMeters.x + (fixMeters.x - _filteredMeters.x) * blend,
-            _filteredMeters.y + (fixMeters.y - _filteredMeters.y) * blend);
-
-        AcceptFix(fixMeters, now);
+        ProcessLocation(location, allowStaleInitialFix: !_hasFix);
     }
 
-    void AcceptFix(Vector2d fixMeters, float time)
+    void EnsureFilter()
     {
-        _lastAcceptedMeters = fixMeters;
-        _lastAcceptedTime = time;
-        _rejectedCount = 0;
+        GpsFilterConfig cfg = new GpsFilterConfig(
+            referenceAccuracyMeters: _referenceAccuracy,
+            maxBlend: _maxBlend,
+            maxSpeedMetersPerSecond: _maxSpeedMetersPerSecond,
+            maxRejectedFixes: _maxRejectedFixes,
+            maxRejectSeconds: _maxRejectSeconds,
+            jitterDeadbandMeters: _jitterDeadbandMeters,
+            degradedAccuracyRatio: 3f,
+            goodAccuracyThresholdMeters: 30f,
+            maxAcceptableAccuracyForJumpMeters: 100f);
+
+        if (_filter == null)
+            _filter = new GpsPositionFilter(cfg);
+        else
+            _filter.UpdateConfig(cfg);
+    }
+
+    void ProcessLocation(Location location, bool allowStaleInitialFix)
+    {
+        EnsureFilter();
+        if (!_hasFix && _filter.HasFix)
+            _filter.Reset();
+
+        if (!location.IsLocationUpdated && !allowStaleInitialFix)
+            return;
+
+        if (!GpsFixLogic.IsValidCoordinate(location.LatitudeLongitude.x, location.LatitudeLongitude.y))
+            return;
+
+        Vector2d fixMeters = Conversions.LatLonToMeters(location.LatitudeLongitude);
+        bool hadFix = _hasFix;
+
+        if (!_filter.ProcessSample(
+                location.LatitudeLongitude.x,
+                location.LatitudeLongitude.y,
+                fixMeters.x,
+                fixMeters.y,
+                location.Accuracy,
+                Time.realtimeSinceStartupAsDouble))
+        {
+            return;
+        }
+
+        _filteredMeters = new Vector2d(_filter.FilteredX, _filter.FilteredY);
+        if (!hadFix)
+        {
+            _displayMeters = _filteredMeters;
+            _velocity = Vector2.zero;
+            _hasFix = true;
+        }
     }
 
     private void LateUpdate()
@@ -166,13 +183,5 @@ public class PlayerLocationFollower : MonoBehaviour
 
         if (Mathf.Abs(eastVelocityMercator) > _flipSpeedThreshold)
             _sprite.flipX = _initialFlipX ^ (eastVelocityMercator < 0f);
-    }
-
-    // 메르카토르 미터 거리를 실제 지표 거리로 환산
-    static double GroundDistanceMeters(Vector2d a, Vector2d b, double latitude)
-    {
-        double dx = b.x - a.x;
-        double dy = b.y - a.y;
-        return System.Math.Sqrt(dx * dx + dy * dy) * System.Math.Cos(latitude * Mathf.Deg2Rad);
     }
 }

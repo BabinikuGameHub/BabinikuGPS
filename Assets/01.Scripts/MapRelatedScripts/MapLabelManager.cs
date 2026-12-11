@@ -83,6 +83,7 @@ namespace Mapbox.Examples
         private readonly Dictionary<string, int> _bestByText = new Dictionary<string, int>();
         private readonly Dictionary<string, int> _candidateIndexByKey = new Dictionary<string, int>();
         private float _nextDeclutter;
+        private float _lastDeclutterZoom = float.NaN;
         private TMPro.TMP_FontAsset _font;
         private Shader _overlayShader;
         private int _poiLayer = -1;
@@ -179,9 +180,10 @@ namespace Mapbox.Examples
             if (_worldDirty)
                 RecomputeWorldPositions();
 
-            if (Time.unscaledTime >= _nextDeclutter)
+            if (Time.unscaledTime >= _nextDeclutter || float.IsNaN(_lastDeclutterZoom) || Mathf.Abs(zoom - _lastDeclutterZoom) >= 0.2f)
             {
                 _nextDeclutter = Time.unscaledTime + DeclutterSeconds;
+                _lastDeclutterZoom = zoom;
                 long d0 = System.Diagnostics.Stopwatch.GetTimestamp();
                 Declutter(cam, zoom);
                 LastDeclutterMs = (System.Diagnostics.Stopwatch.GetTimestamp() - d0) * 1000f / System.Diagnostics.Stopwatch.Frequency;
@@ -529,7 +531,7 @@ namespace Mapbox.Examples
                 Vector3 sp = cam.WorldToScreenPoint(c.World);
                 if (sp.z <= 0f)
                     continue;
-                if (sp.x < -OffscreenMarginPx || sp.x > w + OffscreenMarginPx || sp.y < -OffscreenMarginPx || sp.y > h + OffscreenMarginPx)
+                if (!MapLabelLogic.IsInSafeScreenRect(sp.x, sp.y, w, h, 0.24f, 0.13f, OffscreenMarginPx))
                     continue;
 
                 float px = MapLabelLogic.PixelHeight(c.Kind) * pixelScale;

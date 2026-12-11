@@ -222,7 +222,11 @@ namespace Mapbox.Unity.MeshGeneration.Factories
 			{
 				_layerProgress.Remove(tile);
 			}
-			if (_tilesWaitingResponse != null && _tilesWaitingProcessing.Contains(tile))
+			if (_tilesWaitingResponse != null)
+			{
+				_tilesWaitingResponse.Remove(tile);
+			}
+			if (_tilesWaitingProcessing != null)
 			{
 				_tilesWaitingProcessing.Remove(tile);
 			}

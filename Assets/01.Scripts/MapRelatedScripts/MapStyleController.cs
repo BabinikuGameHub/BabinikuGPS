@@ -156,16 +156,16 @@ public class MapStyleController : MonoBehaviour
                 _mapCamera = mcc._referenceCamera;
         }
 
-        _groundMat = CreateUnlitMaterial("MapGround_Runtime", _groundColor);
-        _parkMat = CreateUnlitMaterial("MapPark_Runtime", _parkColor);
-        _waterMat = CreateUnlitMaterial("MapWater_Runtime", _waterColor);
-        _roadOutlineMat = CreateUnlitMaterial("MapRoadOutline_Runtime", _roadOutlineColor);
-        _majorRoadMat = CreateUnlitMaterial("MapMajorRoad_Runtime", _majorRoadColor);
-        _minorRoadMat = CreateUnlitMaterial("MapMinorRoad_Runtime", _minorRoadColor);
-        _walkwayMat = CreateUnlitMaterial("MapWalkway_Runtime", _walkwayColor);
-        _buildingRoofMat = CreateUnlitMaterial("MapBuildingRoof_Runtime", _buildingRoofColor);
-        _buildingSideMat = CreateUnlitMaterial("MapBuildingSide_Runtime", _buildingSideColor);
-        _radarMat = CreateUnlitMaterial("MapRadarRing_Runtime", _radarRingColor);
+        _groundMat = CreateUnlitMaterial("MapGround_Runtime", _groundColor, 1980, false);
+        _parkMat = CreateUnlitMaterial("MapPark_Runtime", _parkColor, 1983, false);
+        _waterMat = CreateUnlitMaterial("MapWater_Runtime", _waterColor, 1981, false);
+        _roadOutlineMat = CreateUnlitMaterial("MapRoadOutline_Runtime", _roadOutlineColor, 1984, false);
+        _majorRoadMat = CreateUnlitMaterial("MapMajorRoad_Runtime", _majorRoadColor, 1987, false);
+        _minorRoadMat = CreateUnlitMaterial("MapMinorRoad_Runtime", _minorRoadColor, 1986, false);
+        _walkwayMat = CreateUnlitMaterial("MapWalkway_Runtime", _walkwayColor, 1985, false);
+        _buildingRoofMat = CreateUnlitMaterial("MapBuildingRoof_Runtime", _buildingRoofColor, 2000, true);
+        _buildingSideMat = CreateUnlitMaterial("MapBuildingSide_Runtime", _buildingSideColor, 2000, true);
+        _radarMat = CreateUnlitMaterial("MapRadarRing_Runtime", _radarRingColor, 2000, true);
 
         if (_map == null) return;
 
@@ -293,7 +293,7 @@ public class MapStyleController : MonoBehaviour
 
     const float DefaultTileZoomForLod = 17f;
 
-    Material CreateUnlitMaterial(string matName, Color color)
+    Material CreateUnlitMaterial(string matName, Color color, int renderQueue = 2000, bool zWrite = true)
     {
         Material mat;
         if (_templateUnlitMaterial != null)
@@ -312,7 +312,10 @@ public class MapStyleController : MonoBehaviour
             mat.SetColor("_BaseColor", color);
         if (mat.HasProperty("_BaseMap"))
             mat.SetTexture("_BaseMap", null);
+        if (mat.HasProperty("_ZWrite"))
+            mat.SetFloat("_ZWrite", zWrite ? 1f : 0f);
         mat.mainTexture = null;
+        mat.renderQueue = renderQueue;
 
         _runtimeMaterials.Add(mat);
         return mat;

@@ -1,10 +1,15 @@
 using BabinikuGPS.Core;
 using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
-// 가챠 화면의 확률 안내 패널. 표기 확률은 GachaOddsLogic 상수에서 가져온다
+// 가챠 화면의 픽업 배너 + 확률 안내. 표기 확률은 GachaOddsLogic 상수에서 가져온다.
+// 안내 문구는 배너 그림을 가리지 않도록 그림 바로 아래에 둔다 (그림은 PreserveAspect로 RectTransform 가운데에 그려짐)
 public class GachaOddsBannerScript : MonoBehaviour
 {
+    private const float TextGap = 12f;
+    private const float TextHeight = 120f;
+
     [SerializeField] private TextMeshProUGUI _text;
 
     public static string BuildOddsText()
@@ -20,5 +25,29 @@ public class GachaOddsBannerScript : MonoBehaviour
 
         UiStyleHelper.ApplyKoreanFont(_text);
         _text.text = BuildOddsText();
+        LayoutOddsText();
+    }
+
+    private void OnRectTransformDimensionsChange()
+    {
+        if (isActiveAndEnabled && _text != null)
+            LayoutOddsText();
+    }
+
+    private void LayoutOddsText()
+    {
+        RectTransform banner = (RectTransform)transform;
+        Image image = GetComponent<Image>();
+        float width = banner.rect.width;
+        float artHeight = banner.rect.height;
+        if (image != null && image.sprite != null && image.sprite.rect.width > 0f)
+            artHeight = Mathf.Min(artHeight, width * image.sprite.rect.height / image.sprite.rect.width);
+
+        RectTransform text = _text.rectTransform;
+        text.anchorMin = new Vector2(0.5f, 0.5f);
+        text.anchorMax = new Vector2(0.5f, 0.5f);
+        text.pivot = new Vector2(0.5f, 1f);
+        text.sizeDelta = new Vector2(width, TextHeight);
+        text.anchoredPosition = new Vector2(0f, -artHeight * 0.5f - TextGap);
     }
 }

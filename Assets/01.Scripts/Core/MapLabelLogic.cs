@@ -339,5 +339,22 @@ namespace BabinikuGPS.Core
                 return false;
             return GeoTriangleMath.HaversineMeters(latA, lonA, latB, lonB) <= maxMeters;
         }
+
+        /// <summary>
+        /// Excludes labels that project behind the top HUD or bottom navigation bar, or outside the horizontal margin.
+        /// Screen coordinates follow Unity's bottom-left origin.
+        /// </summary>
+        public static bool IsInSafeScreenRect(
+            float screenX, float screenY, float screenWidth, float screenHeight,
+            float topHudFraction, float bottomHudFraction, float sideMarginPx)
+        {
+            if (screenWidth <= 0f || screenHeight <= 0f)
+                return false;
+            if (screenX < -sideMarginPx || screenX > screenWidth + sideMarginPx)
+                return false;
+            float minY = screenHeight * Math.Max(0f, bottomHudFraction);
+            float maxY = screenHeight * (1f - Math.Max(0f, topHudFraction));
+            return screenY >= minY && screenY <= maxY;
+        }
     }
 }

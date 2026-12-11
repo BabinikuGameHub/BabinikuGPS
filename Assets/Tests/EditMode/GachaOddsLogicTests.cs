@@ -42,6 +42,19 @@ namespace BabinikuGPS.Tests.EditMode
         }
 
         [Test]
+        public void GuidedPullGuaranteesBothPinTypesWithoutChangingPullCount()
+        {
+            bool[] allX = GuidedPullLogic.EnsurePAndX(new[] { false, false, false, false, false, false, false, false, false, false });
+            bool[] allP = GuidedPullLogic.EnsurePAndX(new[] { true, true, true, true, true, true, true, true, true, true });
+            Assert.IsTrue(Array.Exists(allX, isP => isP));
+            Assert.IsTrue(Array.Exists(allX, isP => !isP));
+            Assert.IsTrue(Array.Exists(allP, isP => isP));
+            Assert.IsTrue(Array.Exists(allP, isP => !isP));
+            Assert.AreEqual(10, allX.Length);
+            Assert.AreEqual(10, allP.Length);
+        }
+
+        [Test]
         public void TenPull_GuaranteesLevelTwoOrHigherAndCountsPity()
         {
             GachaPullResult result = GachaOddsLogic.Roll(10, 0, new FixedRandom(0));

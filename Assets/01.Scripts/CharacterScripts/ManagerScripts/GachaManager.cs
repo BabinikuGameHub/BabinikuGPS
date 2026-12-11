@@ -53,6 +53,28 @@ public class GachaManager : MonoBehaviour
         return returnList;
     }
 
+    public List<CharacterSO> RollGuidedTenPull()
+    {
+        List<CharacterSO> results = RollMultiCharacter(10);
+        bool[] pTypes = BabinikuGPS.Core.GuidedPullLogic.EnsurePAndX(
+            results.Select(character => character != null && character.Type == PinType.ADD).ToArray());
+        for (int i = 0; i < results.Count; i++)
+        {
+            if (results[i] != null && (results[i].Type == PinType.ADD) == pTypes[i])
+                continue;
+            int level = results[i] != null ? results[i].Level : 1;
+            PinType requiredType = pTypes[i] ? PinType.ADD : PinType.MULTIPLY;
+            List<CharacterSO> candidates = AllCharacterList
+                .Where(character => character != null && character.Type == requiredType && character.Level == level)
+                .ToList();
+            if (candidates.Count == 0)
+                candidates = AllCharacterList.Where(character => character != null && character.Type == requiredType).ToList();
+            if (candidates.Count > 0)
+                results[i] = candidates[GameManager.Instance.Rand.Next(candidates.Count)];
+        }
+        return results;
+    }
+
     public List<CharacterSO> GetCharacterList()
     {
         return AllCharacterList;

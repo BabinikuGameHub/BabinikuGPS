@@ -7,17 +7,27 @@ public class GachaResultPopupScript : MonoBehaviour
 {
     [SerializeField] GameObject _resultPrefab;
     [SerializeField] GameObject _resultGroup;
+    private bool _isGuidedPull;
 
 
     // Start is called before the first frame update
 
     public void TurnOffPanel()
     {
+        if (_isGuidedPull && GameManager.Instance != null)
+        {
+            if (GameManager.Instance.GachaPanel != null) GameManager.Instance.GachaPanel.SetActive(false);
+            if (GameManager.Instance.MapPanel != null) GameManager.Instance.MapPanel.SetActive(true);
+        }
         Destroy(gameObject);
     }
 
     public void InitializeWithSO(List<CharacterSO> list)
+        => InitializeWithSO(list, null, false);
+
+    public void InitializeWithSO(List<CharacterSO> list, bool[] isNew, bool isGuidedPull)
     {
+        _isGuidedPull = isGuidedPull;
         foreach (Transform child in _resultGroup.transform)
         {
             Destroy(child.gameObject);
@@ -32,8 +42,28 @@ public class GachaResultPopupScript : MonoBehaviour
                 resultImage.sprite = item.CharacterSprite;
 
             ApplyPullCardBadges(resultPrefab, item);
+            if (isNew != null && i < isNew.Length && isNew[i])
+                AddNewTag(resultPrefab);
         }
 
+    }
+
+    private static void AddNewTag(GameObject cardGo)
+    {
+        GameObject badge = UiStyleHelper.CreatePanel("NewTag", cardGo.transform,
+            new Color(0.16f, 0.65f, 0.34f, 0.98f), raycastTarget: false);
+        RectTransform rt = badge.GetComponent<RectTransform>();
+        rt.anchorMin = new Vector2(0.68f, 0.72f);
+        rt.anchorMax = new Vector2(0.98f, 0.98f);
+        rt.offsetMin = Vector2.zero;
+        rt.offsetMax = Vector2.zero;
+        TextMeshProUGUI label = UiStyleHelper.CreateText("NewLabel", badge.transform, "NEW!", 14f,
+            Color.white, TextAlignmentOptions.Center);
+        RectTransform labelRt = label.rectTransform;
+        labelRt.anchorMin = Vector2.zero;
+        labelRt.anchorMax = Vector2.one;
+        labelRt.offsetMin = new Vector2(2f, 1f);
+        labelRt.offsetMax = new Vector2(-2f, -1f);
     }
 
     private static void ApplyPullCardBadges(GameObject cardGo, CharacterSO item)

@@ -130,8 +130,33 @@ public class GameManager : MonoBehaviour
             CafeFieldManager.Instance.InitializeWithSaveData();
 
         InvokeRepeating("CheckResetTime", 0f, 60f);
+        if (_freeGuidedPullUsed)
+            TutorialOverlayScript.ShowIfNeeded();
+        else
+            StartCoroutine(BeginFreeGuidedPull());
+    }
 
-        TutorialOverlayScript.ShowIfNeeded();
+    private IEnumerator BeginFreeGuidedPull()
+    {
+        yield return null;
+        if (GachaPanel == null || GachaManager.Instance == null)
+            yield break;
+        GachaPanel.SetActive(true);
+        if (MapPanel != null) MapPanel.SetActive(false);
+        yield return null;
+        GachaButtonScript gachaButton = FindObjectOfType<GachaButtonScript>(true);
+        if (gachaButton != null)
+            gachaButton.RollFreeGuidedGacha();
+    }
+
+    public bool CompleteFreeGuidedPull(List<CharacterSO> characters)
+    {
+        if (_freeGuidedPullUsed || characters == null || characters.Count != 10)
+            return false;
+        _freeGuidedPullUsed = true;
+        AddObtainedCharacters(characters);
+        SaveProgress();
+        return true;
     }
 
     //초기화 관련

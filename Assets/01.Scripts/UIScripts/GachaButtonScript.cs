@@ -22,6 +22,52 @@ public class GachaButtonScript : MonoBehaviour
         BuildSinglePullButton();
     }
 
+    private void OnEnable() => ApplyLayout();
+
+    private void OnRectTransformDimensionsChange() => ApplyLayout();
+
+    // 아래에서부터 확률 안내 → 배너 → 1회 뽑기 → ON AIR → 다이얼 순서로 겹치지 않게 놓는다.
+    // 세로가 넉넉하면 씬의 배치를 그대로 쓰고, 짧은 화면(Fold 펼침)에서는 위로 밀고 다이얼을 줄인다.
+    private void ApplyLayout()
+    {
+        Transform panel = transform.parent;
+        if (panel == null)
+            return;
+        RectTransform button = panel.Find("SinglePullButton") as RectTransform;
+        RectTransform banner = panel.Find("Banner") as RectTransform;
+        RectTransform onAir = transform.Find("OnAir") as RectTransform;
+        RectTransform dial = transform.Find("DialAndBackground") as RectTransform;
+        float height = ((RectTransform)panel).rect.height;
+        if (button == null || banner == null || onAir == null || dial == null || height <= 0f)
+            return;
+
+        const float gap = 8f;
+        const float dialMaxSize = 600f;
+
+        float artHeight = GachaOddsBannerScript.GetArtHeight(banner);
+        float bannerCenter = Mathf.Max(banner.anchorMin.y * height,
+            GachaOddsBannerScript.HeightBelowArt + artHeight * 0.5f);
+        float artTop = bannerCenter + artHeight * 0.5f;
+
+        float onAirCenter = Mathf.Max(onAir.anchorMin.y * height,
+            artTop + gap + button.sizeDelta.y + gap + onAir.sizeDelta.y * 0.5f);
+        float onAirTop = onAirCenter + onAir.sizeDelta.y * 0.5f;
+        float buttonCenter = (artTop + onAirCenter - onAir.sizeDelta.y * 0.5f) * 0.5f;
+
+        float dialSize = Mathf.Clamp(height - onAirTop - gap * 2f, 0f, dialMaxSize);
+        float dialCenter = Mathf.Max(onAirTop + gap + dialSize * 0.5f,
+            Mathf.Min(dial.anchorMin.y * height, height - gap - dialSize * 0.5f));
+
+        SetCenterY(banner, bannerCenter, height);
+        SetCenterY(button, buttonCenter, height);
+        SetCenterY(onAir, onAirCenter, height);
+        dial.sizeDelta = new Vector2(dialSize, dialSize);
+        SetCenterY(dial, dialCenter, height);
+    }
+
+    private static void SetCenterY(RectTransform rt, float centerFromBottom, float parentHeight)
+        => rt.anchoredPosition = new Vector2(rt.anchoredPosition.x, centerFromBottom - rt.anchorMin.y * parentHeight);
+
     private void BuildSinglePullButton()
     {
         Transform parent = GameManager.Instance != null && GameManager.Instance.GachaPanel != null
@@ -32,7 +78,7 @@ public class GachaButtonScript : MonoBehaviour
         GameObject buttonGo = new GameObject("SinglePullButton", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
         buttonGo.transform.SetParent(parent, false);
         RectTransform rt = buttonGo.GetComponent<RectTransform>();
-        rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.09f);
+        rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0f);
         rt.pivot = new Vector2(0.5f, 0.5f);
         rt.anchoredPosition = Vector2.zero;
         rt.sizeDelta = new Vector2(360f, 82f);

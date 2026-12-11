@@ -2,7 +2,8 @@
     "name": "BabinikuGPS.Tests.PlayMode",
     "rootNamespace": "BabinikuGPS.Tests.PlayMode",
     "references": [
-        "BabinikuGPS.Core"
+        "BabinikuGPS.Core",
+        "Unity.TextMeshPro"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

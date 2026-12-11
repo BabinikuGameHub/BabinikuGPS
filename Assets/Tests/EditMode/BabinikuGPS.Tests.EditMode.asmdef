@@ -2,7 +2,8 @@
     "name": "BabinikuGPS.Tests.EditMode",
     "rootNamespace": "BabinikuGPS.Tests.EditMode",
     "references": [
-        "BabinikuGPS.Core"
+        "BabinikuGPS.Core",
+        "UnityEngine.UI"
     ],
     "includePlatforms": [
         "Editor"

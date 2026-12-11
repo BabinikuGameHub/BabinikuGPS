@@ -100,7 +100,8 @@ public static class UiStyleHelper
             instance.shader = uiShader;
 
         // If source already had unity_GUIZTestMode stamped to 4 (LEqual) before cloning, normalize to Always (8).
-        if (instance.GetFloat(GuiZTestModeId) > 0f)
+        // 전용 UI 셰이더는 이 속성을 선언하지 않으므로, 확인 없이 읽으면 에러 로그가 남는다.
+        if (instance.HasProperty(GuiZTestModeId) && instance.GetFloat(GuiZTestModeId) > 0f)
             instance.SetFloat(GuiZTestModeId, UiFontShaderLogic.ZTestAlways);
 
         _uiSharedMaterials[source] = instance;

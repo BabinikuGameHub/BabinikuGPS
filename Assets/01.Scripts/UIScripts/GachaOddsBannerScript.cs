@@ -9,6 +9,10 @@ public class GachaOddsBannerScript : MonoBehaviour
 {
     private const float TextGap = 12f;
     private const float TextHeight = 120f;
+    private const float BottomMargin = 4f;
+
+    // 배너 그림 아래에 필요한 높이 (여백 + 안내 문구 + 간격)
+    public const float HeightBelowArt = BottomMargin + TextHeight + TextGap;
 
     [SerializeField] private TextMeshProUGUI _text;
 
@@ -50,14 +54,20 @@ public class GachaOddsBannerScript : MonoBehaviour
             LayoutOddsText();
     }
 
+    public static float GetArtHeight(RectTransform banner)
+    {
+        Image image = banner.GetComponent<Image>();
+        float artHeight = banner.rect.height;
+        if (image != null && image.sprite != null && image.sprite.rect.width > 0f)
+            artHeight = Mathf.Min(artHeight, banner.rect.width * image.sprite.rect.height / image.sprite.rect.width);
+        return artHeight;
+    }
+
     private void LayoutOddsText()
     {
         RectTransform banner = (RectTransform)transform;
-        Image image = GetComponent<Image>();
         float width = banner.rect.width;
-        float artHeight = banner.rect.height;
-        if (image != null && image.sprite != null && image.sprite.rect.width > 0f)
-            artHeight = Mathf.Min(artHeight, width * image.sprite.rect.height / image.sprite.rect.width);
+        float artHeight = GetArtHeight(banner);
 
         RectTransform text = _text.rectTransform;
         text.anchorMin = new Vector2(0.5f, 0.5f);

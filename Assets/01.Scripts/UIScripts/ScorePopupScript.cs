@@ -63,12 +63,15 @@ public class ScorePopupScript : MonoBehaviour
             new Color(0.22f, 0.30f, 0.38f, 1f), TextAlignmentOptions.Center);
         SetAnchors(title.rectTransform, 0.06f, 0.88f, 0.94f, 0.98f);
 
-        float top = 0.87f;
-        float rowHeight = 0.095f;
+        // 첫 주에는 행이 하나 늘어난다. 합계 행 아래쪽이 항상 확인 버튼(위쪽 0.13)보다 위에 남도록 행 높이를 줄인다
+        const float top = 0.87f;
+        const float bottom = 0.16f;
+        const float totalGap = 0.015f;
+        float rowHeight = Mathf.Min(0.095f, (top - bottom - totalGap) / Mathf.Max(1, rows.Count));
         for (int i = 0; i < rows.Count; i++)
         {
             bool isTotal = i == rows.Count - 1;
-            float y1 = top - rowHeight * i - (isTotal ? 0.015f : 0f);
+            float y1 = top - rowHeight * i - (isTotal ? totalGap : 0f);
             float y0 = y1 - rowHeight;
 
             Color color = isTotal ? new Color(0.76f, 0.24f, 0.18f, 1f) : new Color(0.18f, 0.20f, 0.24f, 1f);

@@ -1,7 +1,19 @@
+using System;
+
 namespace BabinikuGPS.Core
 {
     public static class GuidedPullLogic
     {
+        public static bool TryCommitResult(bool alreadyUsed, int resultCount, int currentPity,
+            int rolledPity, out int committedPity)
+        {
+            committedPity = Math.Max(0, currentPity);
+            if (alreadyUsed || resultCount != 10)
+                return false;
+            committedPity = Math.Max(0, rolledPity);
+            return true;
+        }
+
         public static bool[] EnsurePAndX(bool[] isP)
         {
             if (isP == null || isP.Length < 2)

@@ -53,9 +53,14 @@ public class GachaManager : MonoBehaviour
         return returnList;
     }
 
-    public List<CharacterSO> RollGuidedTenPull()
+    public List<CharacterSO> RollGuidedTenPull(out int rolledPityCounter)
     {
-        List<CharacterSO> results = RollMultiCharacter(10);
+        BabinikuGPS.Core.GachaPullResult plan = BabinikuGPS.Core.GachaOddsLogic.Roll(
+            10, GameManager.Instance.PityCounter, GameManager.Instance.Rand);
+        rolledPityCounter = plan.PityCounter;
+        List<CharacterSO> results = new List<CharacterSO>(plan.Levels.Length);
+        for (int i = 0; i < plan.Levels.Length; i++)
+            results.Add(RollSingleGatcha(plan.Levels[i]));
         bool[] pTypes = BabinikuGPS.Core.GuidedPullLogic.EnsurePAndX(
             results.Select(character => character != null && character.Type == PinType.ADD).ToArray());
         for (int i = 0; i < results.Count; i++)

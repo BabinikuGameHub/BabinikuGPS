@@ -14,12 +14,13 @@ public class GachaOddsBannerScript : MonoBehaviour
 
     public static string BuildOddsText()
     {
-        return "확률 안내\n"
-            + $"Lv.1 {GachaOddsLogic.Lv1RatePercent}% · Lv.2 {GachaOddsLogic.Lv2RatePercent}% · Lv.3 {GachaOddsLogic.Lv3RatePercent}%";
+        return "확률 안내\n" + GachaOddsLogic.BuildOddsDescription();
     }
 
     private void OnEnable()
     {
+        if (GameManager.Instance != null)
+            GameManager.Instance.PityCounterChanged += HandlePityCounterChanged;
         if (_text == null)
             return;
 
@@ -27,6 +28,14 @@ public class GachaOddsBannerScript : MonoBehaviour
         RefreshText();
         LayoutOddsText();
     }
+
+    private void OnDisable()
+    {
+        if (GameManager.Instance != null)
+            GameManager.Instance.PityCounterChanged -= HandlePityCounterChanged;
+    }
+
+    private void HandlePityCounterChanged(int _) => RefreshText();
 
     public void RefreshText()
     {

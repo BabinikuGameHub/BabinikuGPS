@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text;
 using BabinikuGPS.Core;
 using NUnit.Framework;
@@ -95,13 +96,70 @@ namespace BabinikuGPS.Tests.EditMode
         [Test]
         public void LoadWithRecovery_DoesNotQuarantineOrModifyNewerVersion()
         {
-            File.WriteAllText(_path, "v7");
-            SaveLoadResult<Save> result = SaveFileStore.LoadWithRecovery(_path, Parse, s => s.Version, currentVersion: 6);
+            File.WriteAllText(_path, "v8");
+            SaveLoadResult<Save> result = SaveFileStore.LoadWithRecovery(_path, Parse, s => s.Version, currentVersion: 7);
             Assert.AreEqual(SaveLoadStatus.NewerVersionDetected, result.Status);
-            Assert.AreEqual(7, result.DetectedVersion);
-            Assert.AreEqual("v7", File.ReadAllText(_path));
+            Assert.AreEqual(8, result.DetectedVersion);
+            Assert.AreEqual("v8", File.ReadAllText(_path));
             Assert.IsNull(result.QuarantinedPath);
         }
+
+        [Test]
+        public void PlayerData_V6MigratesToFreshV7Progress()
+        {
+            Type playerDataType = RuntimeType("PlayerData");
+            object data = Activator.CreateInstance(playerDataType);
+            SetField(playerDataType, data, "version", 6);
+            SetField(playerDataType, data, "points", 900000L);
+            SetField(playerDataType, data, "pityCounter", 31);
+            SetField(playerDataType, data, "freeGuidedPullUsed", true);
+            SetField(playerDataType, data, "fanTokens", 17);
+
+            playerDataType.GetMethod("MigrateIfNeeded").Invoke(data, null);
+
+            Assert.AreEqual(7, GetField(playerDataType, data, "version"));
+            Assert.AreEqual(10000L, GetField(playerDataType, data, "points"));
+            Assert.AreEqual(0, GetField(playerDataType, data, "pityCounter"));
+            Assert.AreEqual(false, GetField(playerDataType, data, "freeGuidedPullUsed"));
+            Assert.AreEqual(0, GetField(playerDataType, data, "fanTokens"));
+        }
+
+        [Test]
+        public void PlayerData_V7EconomyFieldsRoundTripThroughJson()
+        {
+            Type playerDataType = RuntimeType("PlayerData");
+            object data = Activator.CreateInstance(playerDataType);
+            DateTime creationDay = new DateTime(2026, 12, 4, 4, 0, 0);
+            SetField(playerDataType, data, "version", 7);
+            SetField(playerDataType, data, "pityCounter", 23);
+            SetField(playerDataType, data, "creationResetDay", creationDay);
+            SetField(playerDataType, data, "freeGuidedPullUsed", true);
+            SetField(playerDataType, data, "fanTokens", 9);
+
+            Type jsonConvert = Type.GetType("Newtonsoft.Json.JsonConvert, Newtonsoft.Json");
+            MethodInfo serialize = jsonConvert.GetMethods().Single(m => m.Name == "SerializeObject" && m.GetParameters().Length == 1);
+            MethodInfo deserialize = jsonConvert.GetMethod("DeserializeObject", new[] { typeof(string), typeof(Type) });
+            string json = (string)serialize.Invoke(null, new[] { data });
+            object restored = deserialize.Invoke(null, new object[] { json, playerDataType });
+
+            Assert.AreEqual(23, GetField(playerDataType, restored, "pityCounter"));
+            Assert.AreEqual(creationDay, GetField(playerDataType, restored, "creationResetDay"));
+            Assert.AreEqual(true, GetField(playerDataType, restored, "freeGuidedPullUsed"));
+            Assert.AreEqual(9, GetField(playerDataType, restored, "fanTokens"));
+        }
+
+        private static Type RuntimeType(string typeName)
+        {
+            Type type = Type.GetType(typeName + ", Assembly-CSharp");
+            Assert.IsNotNull(type, "Runtime type not loaded: " + typeName);
+            return type;
+        }
+
+        private static void SetField(Type type, object target, string field, object value)
+            => type.GetField(field).SetValue(target, value);
+
+        private static object GetField(Type type, object target, string field)
+            => type.GetField(field).GetValue(target);
 
         [Test]
         public void LoadWithRecovery_PrefersValidMainOverNewerBackup_AndChecksBackupWhenMainCorrupt()
@@ -138,6 +196,7 @@ namespace BabinikuGPS.Tests.EditMode
         {
             if (text == "broken") throw new FormatException("bad save");
             if (text == "v7") return new Save { Version = 7, Value = text };
+            if (text == "v8") return new Save { Version = 8, Value = text };
             if (text == "backup") return new Save { Version = 6, Value = text };
             return new Save { Version = 6, Value = text };
         }

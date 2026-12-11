@@ -13,8 +13,8 @@ public class GachaButtonScript : MonoBehaviour
     private int _pendingPullCount = 10;
     private bool _isGuidedPull;
     private int _currentGachaCost => _pendingPullCount == 1
-        ? BabinikuGPS.Core.EconomyConfig.SinglePullCost
-        : BabinikuGPS.Core.EconomyConfig.TenPullCost;
+        ? BabinikuGPS.Core.EconomyConfig.Default.singlePullCost
+        : BabinikuGPS.Core.EconomyConfig.Default.tenPullCost;
 
     public void Awake()
     {
@@ -45,7 +45,7 @@ public class GachaButtonScript : MonoBehaviour
         button.onClick.AddListener(RollSingleGacha);
 
         TextMeshProUGUI label = UiStyleHelper.CreateText("Label", buttonGo.transform,
-            "1회 뽑기 · 1,000 P", 27f, Color.white, TextAlignmentOptions.Center);
+            $"1회 뽑기 · {BabinikuGPS.Core.EconomyConfig.Default.singlePullCost:N0} P", 27f, Color.white, TextAlignmentOptions.Center);
         label.enableAutoSizing = true;
         label.fontSizeMin = 19f;
         label.fontSizeMax = 28f;
@@ -59,15 +59,30 @@ public class GachaButtonScript : MonoBehaviour
 
     public void RollGacha()
     {
+        if (GameManager.Instance != null && !GameManager.Instance.FreeGuidedPullUsed)
+        {
+            RollFreeGuidedGacha();
+            return;
+        }
         StartRoll(10);
     }
 
     public void RollSingleGacha()
     {
+        if (GameManager.Instance != null && !GameManager.Instance.FreeGuidedPullUsed)
+        {
+            RollFreeGuidedGacha();
+            return;
+        }
         StartRoll(1, false);
     }
 
-    public void RollFreeGuidedGacha() => StartRoll(10, true);
+    public void RollFreeGuidedGacha()
+    {
+        if (GameManager.Instance == null || GameManager.Instance.FreeGuidedPullUsed || _gachaRollAnimation.isPlaying)
+            return;
+        StartRoll(10, true);
+    }
 
     private void StartRoll(int pullCount)
         => StartRoll(pullCount, false);
@@ -79,6 +94,12 @@ public class GachaButtonScript : MonoBehaviour
 
         _pendingPullCount = pullCount;
         _isGuidedPull = guided;
+
+        if (GameManager.Instance != null && !GameManager.Instance.FreeGuidedPullUsed)
+        {
+            _pendingPullCount = 10;
+            _isGuidedPull = true;
+        }
 
         long currentPoint =GameManager.Instance.GetScore();
 
@@ -112,14 +133,15 @@ public class GachaButtonScript : MonoBehaviour
         if (!_isGuidedPull)
             GameManager.Instance.SubtractScore(_currentGachaCost);
 
+        int rolledPityCounter = GameManager.Instance.PityCounter;
         List<CharacterSO> list = _isGuidedPull
-            ? GachaManager.Instance.RollGuidedTenPull()
+            ? GachaManager.Instance.RollGuidedTenPull(out rolledPityCounter)
             : GachaManager.Instance.RollMultiCharacter(_pendingPullCount);
         bool[] isNew = BuildNewPullFlags(list);
 
         if (_isGuidedPull)
         {
-            if (!GameManager.Instance.CompleteFreeGuidedPull(list)) return;
+            if (!GameManager.Instance.CompleteFreeGuidedPull(list, rolledPityCounter)) return;
         }
         else
         {

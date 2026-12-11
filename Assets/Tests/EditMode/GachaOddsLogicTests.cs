@@ -32,6 +32,13 @@ namespace BabinikuGPS.Tests.EditMode
         }
 
         [Test]
+        public void OddsDescriptionMentionsTenPullLevelTwoGuarantee()
+        {
+            StringAssert.Contains("10회 뽑기", GachaOddsLogic.BuildOddsDescription());
+            StringAssert.Contains("Lv.2 이상", GachaOddsLogic.BuildOddsDescription());
+        }
+
+        [Test]
         public void Roll_EnforcesPityAtFiftiethAndResetsAfterNaturalLv3()
         {
             Assert.AreEqual(3, GachaOddsLogic.Roll(1, 49, new Random(1)).Levels[0]);
@@ -39,6 +46,29 @@ namespace BabinikuGPS.Tests.EditMode
             Assert.AreEqual(0, natural.PityCounter);
             GachaPullResult one = GachaOddsLogic.Roll(1, 3, new FixedRandom(0));
             Assert.AreEqual(4, one.PityCounter);
+        }
+
+        [Test]
+        public void Pity_Pull49IsNotForcedAndPull50IsForcedThenResets()
+        {
+            GachaPullResult pull49 = GachaOddsLogic.Roll(1, 48, new FixedRandom(0));
+            Assert.AreEqual(1, pull49.Levels[0]);
+            Assert.AreEqual(49, pull49.PityCounter);
+
+            GachaPullResult pull50 = GachaOddsLogic.Roll(1, 49, new FixedRandom(0));
+            Assert.AreEqual(3, pull50.Levels[0]);
+            Assert.AreEqual(0, pull50.PityCounter);
+        }
+
+        [Test]
+        public void GuidedCompletionRejectsInvalidOrRepeatedResultWithoutChangingPity()
+        {
+            Assert.IsFalse(GuidedPullLogic.TryCommitResult(true, 10, 47, 8, out int alreadyUsedPity));
+            Assert.AreEqual(47, alreadyUsedPity);
+            Assert.IsFalse(GuidedPullLogic.TryCommitResult(false, 9, 47, 8, out int incompletePity));
+            Assert.AreEqual(47, incompletePity);
+            Assert.IsTrue(GuidedPullLogic.TryCommitResult(false, 10, 47, 8, out int committedPity));
+            Assert.AreEqual(8, committedPity);
         }
 
         [Test]

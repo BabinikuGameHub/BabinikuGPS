@@ -8,7 +8,8 @@ namespace BabinikuGPS.Core
         {
             if (level != CharacterPromotionLogic.MaxLevel) return 0;
             int available = CharacterPromotionLogic.GetAvailableForPromotion(ownedCount, deployedCount);
-            return Math.Max(0, available - 1);
+            int maxConvertible = Math.Max(0, Math.Max(0, ownedCount) - 1);
+            return Math.Min(available, maxConvertible);
         }
     }
 }

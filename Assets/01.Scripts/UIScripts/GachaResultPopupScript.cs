@@ -16,8 +16,12 @@ public class GachaResultPopupScript : MonoBehaviour
     {
         if (_isGuidedPull && GameManager.Instance != null)
         {
-            if (GameManager.Instance.GachaPanel != null) GameManager.Instance.GachaPanel.SetActive(false);
-            if (GameManager.Instance.MapPanel != null) GameManager.Instance.MapPanel.SetActive(true);
+            BottomMenuScript bottomMenu = FindObjectOfType<BottomMenuScript>(true);
+            if (bottomMenu != null)
+            {
+                bottomMenu.OnMapButtonClick();
+                TutorialOverlayScript.ShowIfNeeded();
+            }
         }
         Destroy(gameObject);
     }
@@ -53,8 +57,8 @@ public class GachaResultPopupScript : MonoBehaviour
         GameObject badge = UiStyleHelper.CreatePanel("NewTag", cardGo.transform,
             new Color(0.16f, 0.65f, 0.34f, 0.98f), raycastTarget: false);
         RectTransform rt = badge.GetComponent<RectTransform>();
-        rt.anchorMin = new Vector2(0.68f, 0.72f);
-        rt.anchorMax = new Vector2(0.98f, 0.98f);
+        rt.anchorMin = new Vector2(0.70f, 0.02f);
+        rt.anchorMax = new Vector2(0.98f, 0.30f);
         rt.offsetMin = Vector2.zero;
         rt.offsetMax = Vector2.zero;
         TextMeshProUGUI label = UiStyleHelper.CreateText("NewLabel", badge.transform, "NEW!", 14f,

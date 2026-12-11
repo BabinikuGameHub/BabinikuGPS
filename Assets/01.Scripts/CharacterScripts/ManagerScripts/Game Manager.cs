@@ -81,6 +81,7 @@ public class GameManager : MonoBehaviour
     public event Action CharacterRosterChanged;
     public event Action ClaimedSpotsChanged;
     public event Action TerritoryChanged;
+    public event Action<int> PityCounterChanged;
 
     public PlayerLifetimeRecords LifetimeRecords => _lifetimeRecords;
     public TerritoryHistory TerritoryHistory => _territoryHistory;
@@ -141,20 +142,23 @@ public class GameManager : MonoBehaviour
     private IEnumerator BeginFreeGuidedPull()
     {
         yield return null;
-        if (GachaPanel == null || GachaManager.Instance == null)
+        BottomMenuScript bottomMenu = FindObjectOfType<BottomMenuScript>(true);
+        if (bottomMenu == null || GachaManager.Instance == null)
             yield break;
-        GachaPanel.SetActive(true);
-        if (MapPanel != null) MapPanel.SetActive(false);
+        bottomMenu.OnGachaButtonClick();
         yield return null;
         GachaButtonScript gachaButton = FindObjectOfType<GachaButtonScript>(true);
         if (gachaButton != null)
             gachaButton.RollFreeGuidedGacha();
     }
 
-    public bool CompleteFreeGuidedPull(List<CharacterSO> characters)
+    public bool CompleteFreeGuidedPull(List<CharacterSO> characters, int rolledPityCounter)
     {
-        if (_freeGuidedPullUsed || characters == null || characters.Count != 10)
+        if (_saveWriteBlocked || characters == null
+            || !GuidedPullLogic.TryCommitResult(_freeGuidedPullUsed, characters.Count, _pityCounter,
+                rolledPityCounter, out int committedPity))
             return false;
+        _pityCounter = committedPity;
         _freeGuidedPullUsed = true;
         AddObtainedCharacters(characters);
         SaveProgress();
@@ -239,19 +243,19 @@ public class GameManager : MonoBehaviour
 
     public void SetEconomySaveData(int pityCounter, DateTime creationResetDay, bool freeGuidedPullUsed, int fanTokens)
     {
-        _pityCounter = Math.Max(0, pityCounter);
+        SetPityCounter(pityCounter);
         _creationResetDay = creationResetDay == default
             ? DailyResetSchedule.GetLatestResetBoundary(DateTime.Now) : creationResetDay;
         _freeGuidedPullUsed = freeGuidedPullUsed;
         _fanTokens = Math.Max(0, fanTokens);
     }
 
-    public void SetPityCounter(int value) => _pityCounter = Math.Max(0, value);
-    public bool TryMarkFreeGuidedPullUsed()
+    public void SetPityCounter(int value)
     {
-        if (_freeGuidedPullUsed) return false;
-        _freeGuidedPullUsed = true;
-        return true;
+        int safeValue = Math.Max(0, value);
+        if (_pityCounter == safeValue) return;
+        _pityCounter = safeValue;
+        PityCounterChanged?.Invoke(_pityCounter);
     }
 
     public void SetLifetimeData(PlayerLifetimeRecords records, bool hasCompletedTutorial)
@@ -444,23 +448,25 @@ public class GameManager : MonoBehaviour
                 _currentCharacters.Add(addingCharacter, 1);
             }
 
-            if (addingCharacter.Level == CharacterPromotionLogic.MaxLevel)
-            {
-                int owned = GetOwnedCharacterCount(addingCharacter);
-                int deployed = MapPOIManager.Instance != null ? MapPOIManager.Instance.GetDeployedCount(addingCharacter) : 0;
-                int convertible = FanTokenLogic.GetConvertibleCopies(addingCharacter.Level, owned, deployed);
-                if (convertible > 0)
-                {
-                    _currentCharacters[addingCharacter] = owned - convertible;
-                    _fanTokens = (int)Math.Min(int.MaxValue, (long)_fanTokens + convertible);
-                }
-            }
+            ConvertExcessLevelThreeCopies(addingCharacter);
         }
 
         if (CafeFieldManager.Instance != null && CafeFieldManager.Instance.gameObject.activeInHierarchy)
             CafeFieldManager.Instance.InitializeWithSaveData();
 
         CharacterRosterChanged?.Invoke();
+    }
+
+    private void ConvertExcessLevelThreeCopies(CharacterSO character)
+    {
+        if (character == null || character.Level != CharacterPromotionLogic.MaxLevel)
+            return;
+        int owned = GetOwnedCharacterCount(character);
+        int deployed = MapPOIManager.Instance != null ? MapPOIManager.Instance.GetDeployedCount(character) : 0;
+        int convertible = FanTokenLogic.GetConvertibleCopies(character.Level, owned, deployed);
+        if (convertible <= 0) return;
+        _currentCharacters[character] = owned - convertible;
+        _fanTokens = (int)Math.Min(int.MaxValue, (long)_fanTokens + convertible);
     }
 
     public bool TryPromoteCharacter(CharacterSO sourceSO, out CharacterSO nextLevelSO)
@@ -488,6 +494,7 @@ public class GameManager : MonoBehaviour
 
         _currentCharacters[sourceSO] = nextSourceOwned;
         _currentCharacters[nextLevelSO] = nextTargetOwned;
+        ConvertExcessLevelThreeCopies(nextLevelSO);
 
         if (CafeFieldManager.Instance != null && CafeFieldManager.Instance.gameObject.activeInHierarchy)
             CafeFieldManager.Instance.InitializeWithSaveData();
@@ -567,11 +574,12 @@ public class GameManager : MonoBehaviour
         scorePopupScript.PopupScoreEvent(score);
     }
 
-    public void PopupSettlementBreakdown(PinScoreBreakdown breakdown, DailyDepthSettlementSummary depthSummary, long totalScore)
+    public void PopupSettlementBreakdown(PinScoreBreakdown breakdown, DailyDepthSettlementSummary depthSummary,
+        long totalScore, bool firstWeekBoostActive = false)
     {
         GameObject popup = Instantiate(_popupPrefab, CommonPanel.transform);
         ScorePopupScript scorePopupScript = popup.GetComponent<ScorePopupScript>();
-        scorePopupScript.PopupSettlementBreakdown(breakdown, depthSummary, totalScore);
+        scorePopupScript.PopupSettlementBreakdown(breakdown, depthSummary, totalScore, firstWeekBoostActive);
     }
 
     // 최신 버전 세이브를 불러온 세션에서는 디스크를 덮어쓰지 않는다
@@ -816,58 +824,6 @@ public class PlayerData
             return;
         }
 
-        characters ??= new Dictionary<string, int>();
-
-        if (version < 2)
-        {
-            if (currentCharacters != null)
-            {
-                // 구버전은 GachaManager의 캐릭터 리스트 순서대로 저장했다
-                List<CharacterSO> characterList = GachaManager.Instance.GetCharacterList();
-                for (int i = 0; i < currentCharacters.Length && i < characterList.Count; i++)
-                {
-                    characters[characterList[i].uniqueID] = currentCharacters[i];
-                }
-            }
-
-            currentCharacters = null;
-            version = 2;
-        }
-
-        if (version < 3)
-        {
-            bool hasExistingProgress = HasResolvedToday
-                || (poiData != null && poiData.Count > 0)
-                || characters.Values.Any(v => v > 0);
-            if (hasExistingProgress)
-                hasCompletedTutorial = true;
-
-            version = 3;
-        }
-
-        if (version < 4)
-        {
-            if (lastCafeClaimUtcTicks <= 0L && characters.Values.Any(v => v > 0))
-                lastCafeClaimUtcTicks = DateTime.UtcNow.Ticks;
-            claimedSpotIdsToday ??= new List<string>();
-            version = 4;
-        }
-
-        if (version < 5)
-        {
-            // v4 and older never stored settled triangles; start with an empty history
-            territories ??= new List<TerritoryRecord>();
-            version = 5;
-        }
-
-        if (version < 6)
-        {
-            // v5 -> v6: points/bestSingleDayScore widened to long (JSON numbers are compatible), saves are now atomic
-            points = Math.Max(0L, points);
-            bestSingleDayScore = Math.Max(0L, bestSingleDayScore);
-            creationResetDay = creationResetDay == default ? DailyResetSchedule.GetLatestResetBoundary(DateTime.Now) : creationResetDay;
-            version = CURRENT_VERSION;
-        }
     }
 
     public void ApplyData()

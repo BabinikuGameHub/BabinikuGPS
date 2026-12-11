@@ -13,6 +13,17 @@ namespace BabinikuGPS.Core
             return Math.Max(0, (current.Date - created.Date).Days);
         }
 
+        public static long CalculateWalkSettlement(long triangleScore, int dailyDepthBonuses,
+            DateTime creationResetDay, DateTime nowLocal, EconomyConfig config)
+        {
+            config = config ?? EconomyConfig.Default;
+            int completedDays = GetCompletedResetDays(creationResetDay, nowLocal);
+#if UNITY_EDITOR
+            completedDays = Math.Max(0, completedDays + config.devResetDayOffset);
+#endif
+            return ApplyFirstWeekBoost(triangleScore, dailyDepthBonuses, completedDays, config);
+        }
+
         public static double EffectiveArea(double areaSqM, double longestLegMeters, EconomyConfig config)
         {
             if (double.IsNaN(areaSqM) || double.IsInfinity(areaSqM) || areaSqM <= 0)
@@ -35,11 +46,22 @@ namespace BabinikuGPS.Core
             double softCap = Math.Max(1, config.sqrtAreaSoftCapMeters);
             double basePoints = sqrtArea / (1.0 + sqrtArea / softCap) * Math.Max(0, config.pointsPerSqrtSquareMeter);
             double total = (basePoints + Math.Max(0, flatBonuses)) * multiplier;
-            if (completedResetDays >= 0 && completedResetDays < Math.Max(0, config.firstWeekDays))
-                total *= Math.Max(1, config.firstWeekMultiplier);
             if (double.IsNaN(total) || total <= 0) return 0;
             if (double.IsInfinity(total) || total >= long.MaxValue) return long.MaxValue;
-            return (long)Math.Round(total, MidpointRounding.ToEven);
+            long points = (long)Math.Round(total, MidpointRounding.ToEven);
+            return ApplyFirstWeekBoost(points, 0, completedResetDays, config);
+        }
+
+        public static long ApplyFirstWeekBoost(long triangleScore, int dailyDepthBonuses,
+            int completedResetDays, EconomyConfig config)
+        {
+            config = config ?? EconomyConfig.Default;
+            long settlement = PinScoringEngine.SaturatingAddNonNegative(triangleScore, dailyDepthBonuses);
+            if (completedResetDays < 0 || completedResetDays >= Math.Max(0, config.firstWeekDays))
+                return settlement;
+            double boosted = settlement * Math.Max(1, config.firstWeekMultiplier);
+            return double.IsInfinity(boosted) || boosted >= long.MaxValue
+                ? long.MaxValue : (long)Math.Round(boosted, MidpointRounding.ToEven);
         }
     }
 }

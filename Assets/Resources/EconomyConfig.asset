@@ -1,0 +1,56 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 043a86de67925f7448ad8c9294d89534, type: 3}
+  m_Name: EconomyConfig
+  m_EditorClassIdentifier:
+  pointsPerSqrtSquareMeter: 19
+  sqrtAreaSoftCapMeters: 520
+  maxSquadMultiplier: 4
+  legSoftCapMeters: 5000
+  firstWeekMultiplier: 2
+  firstWeekDays: 7
+  newSavePoints: 10000
+  lv1CafeHourlyRate: 30
+  lv2CafeHourlyRate: 90
+  lv3CafeHourlyRate: 200
+  extraCopyCafeHourlyRate: 5
+  maxCafeExtraCopies: 30
+  maxCafeAccumulationHours: 12
+  minCafeClaimPoints: 10
+  dailyDepthFirstWeekMultiplier: 2
+  damingPBonusLv1: 2600
+  damingPBonusLv2: 4800
+  damingPBonusLv3: 7500
+  kumirPBonusLv1: 900
+  kumirPBonusLv2: 1500
+  kumirPBonusLv3: 2200
+  biomeBonusPLevel1: 400
+  biomeBonusPLevel2: 700
+  biomeBonusPLevel3: 1200
+  biomeBonusXLevel1: 0.5
+  biomeBonusXLevel2: 1
+  biomeBonusXLevel3: 1.5
+  landmarkSpotBonusP: 800
+  stationSpotBonusP: 1500
+  nearEquilateralThreshold: 0.8
+  balancedShapeThreshold: 0.65
+  nearEquilateralBonusP: 1500
+  balancedShapeBonusP: 700
+  waterfrontObjectiveRewardP: 1200
+  natureObjectiveRewardP: 1000
+  stationObjectiveRewardP: 1500
+  landmarkObjectiveRewardP: 1000
+  balancedObjectiveRewardP: 1200
+  distinctBiomesObjectiveRewardP: 1200
+  threeDayStreakBonusP: 1500
+  fiveDayStreakBonusP: 3000
+  sevenDayStreakBonusP: 6000

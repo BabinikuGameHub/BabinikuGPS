@@ -90,20 +90,20 @@ namespace BabinikuGPS.Core
         public static long CombineTotalScore(long pinScore, DailyDepthSettlementSummary depthSummary)
             => PinScoringEngine.SaturatingAddNonNegative(pinScore, depthSummary.TotalBonusPoints);
 
-        public const double NearEquilateralThreshold = 0.80;
-        public const double BalancedShapeThreshold = 0.65;
+        public static double NearEquilateralThreshold => EconomyConfig.Default.nearEquilateralThreshold;
+        public static double BalancedShapeThreshold => EconomyConfig.Default.balancedShapeThreshold;
         public const double ShapeThresholdEpsilon = 1e-9;
-        public const int NearEquilateralBonusP = 1500;
-        public const int BalancedShapeBonusP = 700;
-        public const int WaterfrontObjectiveRewardP = 1200;
-        public const int NatureObjectiveRewardP = 1000;
-        public const int StationObjectiveRewardP = 1500;
-        public const int LandmarkObjectiveRewardP = 1000;
-        public const int BalancedObjectiveRewardP = 1200;
-        public const int DistinctBiomesObjectiveRewardP = 1200;
-        public const int ThreeDayStreakBonusP = 1500;
-        public const int FiveDayStreakBonusP = 3000;
-        public const int SevenDayStreakBonusP = 6000;
+        public static int NearEquilateralBonusP => EconomyConfig.Default.nearEquilateralBonusP;
+        public static int BalancedShapeBonusP => EconomyConfig.Default.balancedShapeBonusP;
+        public static int WaterfrontObjectiveRewardP => EconomyConfig.Default.waterfrontObjectiveRewardP;
+        public static int NatureObjectiveRewardP => EconomyConfig.Default.natureObjectiveRewardP;
+        public static int StationObjectiveRewardP => EconomyConfig.Default.stationObjectiveRewardP;
+        public static int LandmarkObjectiveRewardP => EconomyConfig.Default.landmarkObjectiveRewardP;
+        public static int BalancedObjectiveRewardP => EconomyConfig.Default.balancedObjectiveRewardP;
+        public static int DistinctBiomesObjectiveRewardP => EconomyConfig.Default.distinctBiomesObjectiveRewardP;
+        public static int ThreeDayStreakBonusP => EconomyConfig.Default.threeDayStreakBonusP;
+        public static int FiveDayStreakBonusP => EconomyConfig.Default.fiveDayStreakBonusP;
+        public static int SevenDayStreakBonusP => EconomyConfig.Default.sevenDayStreakBonusP;
 
         private static readonly DailyTriangleObjectiveType[] ObjectiveRotation =
         {

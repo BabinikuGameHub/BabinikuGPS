@@ -458,7 +458,16 @@ public class MapHudController : MonoBehaviour
         }
         else if (pinCount <= 0)
         {
-            _previewCardGo.SetActive(false);
+            bool showPlacePinHint = GameManager.Instance != null && GameManager.Instance.FreeGuidedPullUsed;
+            _previewCardGo.SetActive(showPlacePinHint);
+            if (showPlacePinHint)
+            {
+                _previewTitleText.text = "첫 핀을 놓아 보세요";
+                _previewTitleText.color = new Color(1.00f, 0.88f, 0.42f, 1f);
+                _previewDetailText.text = "지도에서 장소를 선택해 첫 핀을 배치하세요.";
+                _previewDetailText.gameObject.SetActive(true);
+                _previewWarningText.gameObject.SetActive(false);
+            }
         }
         else if (pinCount == 1)
         {
@@ -499,7 +508,13 @@ public class MapHudController : MonoBehaviour
 
             _previewDetailText.text =
                 $"넓이 {metrics.AreaSqM:N0}m2 (+{breakdown.AreaBonusRounded:N0}) x {breakdown.MultiplierX:0.##} · 변 {metrics.SideAB:0}/{metrics.SideBC:0}/{metrics.SideCA:0}m{bonusTag}";
-            _previewTitleText.text = $"예상 점수 {DailyTriangleDepthLogic.CombineTotalScore(breakdown.TotalScore, depth):N0}점";
+            long previewSettlement = EconomyCurve.CalculateWalkSettlement(
+                breakdown.TotalScore,
+                depth.TotalBonusPoints,
+                GameManager.Instance != null ? GameManager.Instance.CreationResetDay : default,
+                DateTime.Now,
+                EconomyConfig.Default);
+            _previewTitleText.text = $"예상 점수 {previewSettlement:N0}점";
             _previewDetailText.gameObject.SetActive(true);
 
             _previewWarningText.gameObject.SetActive(isSliver);

@@ -49,22 +49,27 @@ namespace BabinikuGPS.Core
         public const int MaxCountedExtraCopies = 30;
 
         public static int GetBaseHourlyRateForLevel(int level)
+            => GetBaseHourlyRateForLevel(level, EconomyConfig.Default);
+
+        public static int GetBaseHourlyRateForLevel(int level, EconomyConfig config)
         {
+            config = config ?? EconomyConfig.Default;
             switch (level)
             {
-                case 1:
-                    return 30;
-                case 2:
-                    return 90;
-                case 3:
-                    return 200;
+                case 1: return config.lv1CafeHourlyRate;
+                case 2: return config.lv2CafeHourlyRate;
+                case 3: return config.lv3CafeHourlyRate;
                 default:
                     return 0;
             }
         }
 
         public static int ComputeHourlyRate(IReadOnlyList<CafeRosterEntry> roster)
+            => ComputeHourlyRate(roster, EconomyConfig.Default);
+
+        public static int ComputeHourlyRate(IReadOnlyList<CafeRosterEntry> roster, EconomyConfig config)
         {
+            config = config ?? EconomyConfig.Default;
             if (roster == null || roster.Count == 0)
                 return 0;
 
@@ -77,17 +82,17 @@ namespace BabinikuGPS.Core
                 if (entry.OwnedCount <= 0)
                     continue;
 
-                int baseRate = GetBaseHourlyRateForLevel(entry.Level);
+                int baseRate = GetBaseHourlyRateForLevel(entry.Level, config);
                 if (baseRate <= 0)
                     continue;
 
                 totalRate += baseRate;
 
                 int extra = entry.OwnedCount - 1;
-                if (extra > 0 && countedExtraCopies < MaxCountedExtraCopies)
+                if (extra > 0 && countedExtraCopies < config.maxCafeExtraCopies)
                 {
-                    int usable = Math.Min(extra, MaxCountedExtraCopies - countedExtraCopies);
-                    totalRate += (long)usable * ExtraCopyRatePerHour;
+                    int usable = Math.Min(extra, config.maxCafeExtraCopies - countedExtraCopies);
+                    totalRate += (long)usable * config.extraCopyCafeHourlyRate;
                     countedExtraCopies += usable;
                 }
             }
@@ -102,7 +107,12 @@ namespace BabinikuGPS.Core
             long lastClaimUtcTicks,
             long nowUtcTicks,
             int hourlyRate)
+            => Evaluate(lastClaimUtcTicks, nowUtcTicks, hourlyRate, EconomyConfig.Default);
+
+        public static CafeIdleStatus Evaluate(
+            long lastClaimUtcTicks, long nowUtcTicks, int hourlyRate, EconomyConfig config)
         {
+            config = config ?? EconomyConfig.Default;
             int safeRate = Math.Max(0, hourlyRate);
             if (safeRate == 0 || lastClaimUtcTicks <= 0 || nowUtcTicks <= lastClaimUtcTicks)
             {
@@ -115,14 +125,15 @@ namespace BabinikuGPS.Core
                 return new CafeIdleStatus(safeRate, 0, 0.0, false, false);
             }
 
-            bool isCapped = rawHours >= MaxAccumulationHours;
-            double clampedHours = Math.Min(MaxAccumulationHours, rawHours);
+            double maxHours = Math.Max(0, config.maxCafeAccumulationHours);
+            bool isCapped = rawHours >= maxHours;
+            double clampedHours = Math.Min(maxHours, rawHours);
             double rawPoints = Math.Floor(safeRate * clampedHours + 1e-9);
             int pending = rawPoints >= int.MaxValue
                 ? int.MaxValue
                 : Math.Max(0, (int)rawPoints);
 
-            bool canClaim = pending >= MinClaimablePoints;
+            bool canClaim = pending >= config.minCafeClaimPoints;
             return new CafeIdleStatus(safeRate, pending, clampedHours, isCapped, canClaim);
         }
     }

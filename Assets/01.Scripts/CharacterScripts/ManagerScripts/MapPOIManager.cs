@@ -788,15 +788,12 @@ namespace Mapbox.Examples
             {
                 for (int i = 0; i < 3; i++)
                 {
-                    Vector2 a = _locations[i];
-                    Vector2 b = _locations[(i + 1) % 3];
+                    Vector2d a = _locations[i];
+                    Vector2d b = _locations[(i + 1) % 3];
                     longestLeg = Math.Max(longestLeg, GeoTriangleMath.HaversineMeters(a.x, a.y, b.x, b.y));
                 }
             }
-            int daysSinceCreation = GameManager.Instance != null
-                ? EconomyCurve.GetCompletedResetDays(GameManager.Instance.CreationResetDay, DateTime.Now)
-                : int.MaxValue;
-            return PinScoringEngine.EvaluateEconomy(baseAreaSqM, longestLeg, steps, EconomyConfig.Default, daysSinceCreation);
+            return PinScoringEngine.EvaluateEconomy(baseAreaSqM, longestLeg, steps, EconomyConfig.Default);
         }
 
         public void GetCurrentPinBonusSummary(out int biomeMatchCount, out int spotCount, out int spotBonusP)
@@ -894,7 +891,12 @@ namespace Mapbox.Examples
             _areaPlus = breakdown.AreaBonusP;
             _multiplier = breakdown.MultiplierX;
             // M9 shape, daily objective, and weekly milestone rewards are additive to the settled pin score.
-            long totalScore = DailyTriangleDepthLogic.CombineTotalScore(breakdown.TotalScore, depthSummary);
+            long totalScore = EconomyCurve.CalculateWalkSettlement(
+                breakdown.TotalScore,
+                depthSummary.TotalBonusPoints,
+                GameManager.Instance.CreationResetDay,
+                DateTime.Now,
+                EconomyConfig.Default);
 
             if (!_locationDatas.Any(x => x.isDebug))
             {

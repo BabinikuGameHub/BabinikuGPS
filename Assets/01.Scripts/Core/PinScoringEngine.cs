@@ -53,22 +53,14 @@ namespace BabinikuGPS.Core
     public static class PinScoringEngine
     {
         public static PinScoreBreakdown EvaluateEconomy(double baseAreaSqM, double longestLegMeters,
-            IReadOnlyList<PinAbilityStep> steps, EconomyConfig config, int completedResetDays = int.MaxValue)
+            IReadOnlyList<PinAbilityStep> steps, EconomyConfig config)
         {
             config = config ?? EconomyConfig.Default;
             double effectiveArea = EconomyCurve.EffectiveArea(baseAreaSqM, longestLegMeters, config);
             double sqrtArea = Math.Sqrt(effectiveArea);
             double softCap = Math.Max(1, config.sqrtAreaSoftCapMeters);
             double curvedBase = sqrtArea / (1.0 + sqrtArea / softCap) * Math.Max(0, config.pointsPerSqrtSquareMeter);
-            PinScoreBreakdown breakdown = Evaluate(curvedBase, steps, Math.Max(1, config.maxSquadMultiplier));
-            if (completedResetDays >= 0 && completedResetDays < Math.Max(0, config.firstWeekDays))
-            {
-                double boosted = breakdown.TotalScore * Math.Max(1, config.firstWeekMultiplier);
-                long total = double.IsInfinity(boosted) || boosted >= long.MaxValue
-                    ? long.MaxValue : (long)Math.Round(boosted, MidpointRounding.ToEven);
-                return new PinScoreBreakdown(breakdown.BaseAreaSqM, breakdown.AreaBonusP, breakdown.MultiplierX, total);
-            }
-            return breakdown;
+            return Evaluate(curvedBase, steps, Math.Max(1, config.maxSquadMultiplier));
         }
 
         public static PinScoreBreakdown Evaluate(double baseAreaSqM, IReadOnlyList<PinAbilityStep> steps)

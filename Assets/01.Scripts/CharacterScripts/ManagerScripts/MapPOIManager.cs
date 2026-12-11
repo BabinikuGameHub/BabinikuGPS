@@ -517,6 +517,14 @@ namespace Mapbox.Examples
                 return;
             }
 
+            if (_locationDatas != null && _locationDatas.Any(data =>
+                data != null && data.GetCharacterSO() != null &&
+                PinPickerLogic.IsSameBaseName(data.GetCharacterSO().CharacterName, characterSO.CharacterName)))
+            {
+                GameManager.Instance.PopupMessage("같은 캐릭터 계열은 핀 하나에만 배치할 수 있습니다.");
+                return;
+            }
+
             EnsureUiAndOverlayControllers();
 
             MovementSafetyResult safety = MovementSafetyTracker.EnsureInstance().EvaluateCurrentSafety();
@@ -775,7 +783,20 @@ namespace Mapbox.Examples
                 }
             }
 
-            return PinScoringEngine.Evaluate(baseAreaSqM, steps);
+            double longestLeg = 0;
+            if (_locations != null && _locations.Count >= 3)
+            {
+                for (int i = 0; i < 3; i++)
+                {
+                    Vector2 a = _locations[i];
+                    Vector2 b = _locations[(i + 1) % 3];
+                    longestLeg = Math.Max(longestLeg, GeoTriangleMath.HaversineMeters(a.x, a.y, b.x, b.y));
+                }
+            }
+            int daysSinceCreation = GameManager.Instance != null
+                ? EconomyCurve.GetCompletedResetDays(GameManager.Instance.CreationResetDay, DateTime.Now)
+                : int.MaxValue;
+            return PinScoringEngine.EvaluateEconomy(baseAreaSqM, longestLeg, steps, EconomyConfig.Default, daysSinceCreation);
         }
 
         public void GetCurrentPinBonusSummary(out int biomeMatchCount, out int spotCount, out int spotBonusP)

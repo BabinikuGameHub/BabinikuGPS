@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using BabinikuGPS.Core;
 using NUnit.Framework;
 
@@ -28,6 +29,34 @@ namespace BabinikuGPS.Tests.EditMode
         {
             Assert.AreEqual(100, GachaOddsLogic.TotalWeight);
             Assert.AreEqual(100, GachaOddsLogic.Lv1RatePercent + GachaOddsLogic.Lv2RatePercent + GachaOddsLogic.Lv3RatePercent);
+        }
+
+        [Test]
+        public void Roll_EnforcesPityAtFiftiethAndResetsAfterNaturalLv3()
+        {
+            Assert.AreEqual(3, GachaOddsLogic.Roll(1, 49, new Random(1)).Levels[0]);
+            GachaPullResult natural = GachaOddsLogic.Roll(1, 29, new FixedRandom(99));
+            Assert.AreEqual(0, natural.PityCounter);
+            GachaPullResult one = GachaOddsLogic.Roll(1, 3, new FixedRandom(0));
+            Assert.AreEqual(4, one.PityCounter);
+        }
+
+        [Test]
+        public void TenPull_GuaranteesLevelTwoOrHigherAndCountsPity()
+        {
+            GachaPullResult result = GachaOddsLogic.Roll(10, 0, new FixedRandom(0));
+            Assert.GreaterOrEqual(Array.ConvertAll(result.Levels, level => level >= 2 ? 1 : 0).Sum(), 1);
+            Assert.AreEqual(10, result.PityCounter);
+            GachaPullResult pityInBatch = GachaOddsLogic.Roll(10, 45, new FixedRandom(0));
+            Assert.AreEqual(3, pityInBatch.Levels[4]);
+            Assert.AreEqual(5, pityInBatch.PityCounter);
+        }
+
+        private sealed class FixedRandom : Random
+        {
+            private readonly int value;
+            public FixedRandom(int value) { this.value = value; }
+            public override int Next(int minValue, int maxValue) => Math.Min(maxValue - 1, Math.Max(minValue, value));
         }
     }
 }

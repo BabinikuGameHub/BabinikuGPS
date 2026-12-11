@@ -8,7 +8,10 @@ public class GachaButtonScript : MonoBehaviour
     [SerializeField] GameObject _gachaResultPopupPrefab;
     Animation _gachaRollAnimation;
 
-    private int _currentGachaCost = 10000;
+    private int _pendingPullCount = 10;
+    private int _currentGachaCost => _pendingPullCount == 1
+        ? BabinikuGPS.Core.EconomyConfig.SinglePullCost
+        : BabinikuGPS.Core.EconomyConfig.TenPullCost;
 
     public void Awake()
     {
@@ -17,8 +20,20 @@ public class GachaButtonScript : MonoBehaviour
 
     public void RollGacha()
     {
+        StartRoll(10);
+    }
+
+    public void RollSingleGacha()
+    {
+        StartRoll(1);
+    }
+
+    private void StartRoll(int pullCount)
+    {
         if (_gachaRollAnimation.isPlaying)
             return;
+
+        _pendingPullCount = pullCount;
 
         long currentPoint =GameManager.Instance.GetScore();
 
@@ -51,7 +66,7 @@ public class GachaButtonScript : MonoBehaviour
 
         GameManager.Instance.SubtractScore(_currentGachaCost);
 
-        List<CharacterSO> list = GachaManager.Instance.RollMultiCharacter(10); 
+        List<CharacterSO> list = GachaManager.Instance.RollMultiCharacter(_pendingPullCount);
 
         GameObject gachaResultPopUpObject = Instantiate(_gachaResultPopupPrefab, _popUpHolder.transform);
         GachaResultPopupScript gachaResultPopupScript = gachaResultPopUpObject.GetComponent<GachaResultPopupScript>();

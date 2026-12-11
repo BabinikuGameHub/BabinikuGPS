@@ -24,7 +24,8 @@ public class GachaOddsBannerScript : MonoBehaviour
             return;
 
         UiStyleHelper.ApplyKoreanFont(_text);
-        _text.text = BuildOddsText();
+        int pity = GameManager.Instance != null ? GameManager.Instance.PityCounter : 0;
+        _text.text = BuildOddsText() + $"\nLv.3 확정까지 {Mathf.Max(0, GachaOddsLogic.Lv3Pity - pity)}회";
         LayoutOddsText();
     }
 

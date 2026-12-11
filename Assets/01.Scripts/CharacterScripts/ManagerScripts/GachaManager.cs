@@ -23,10 +23,10 @@ public class GachaManager : MonoBehaviour
         }
     }
 
-    private CharacterSO RollSingleGatcha()
+    private CharacterSO RollSingleGatcha(int? forcedLevel = null)
     {
         // 등급 추첨도 캐릭터 추첨과 같은 RNG 사용 (Lv1 90% · Lv2 9% · Lv3 1%)
-        int level = BabinikuGPS.Core.GachaOddsLogic.RollLevel(GameManager.Instance.Rand);
+        int level = forcedLevel ?? BabinikuGPS.Core.GachaOddsLogic.RollLevel(GameManager.Instance.Rand);
 
         List<CharacterSO> RolledList = AllCharacterList.Where(x => x.Level == level).ToList();
 
@@ -42,14 +42,14 @@ public class GachaManager : MonoBehaviour
 
     public List<CharacterSO> RollMultiCharacter(int num)
     {
-
         List<CharacterSO> returnList = new();
-
-        for (int i = 0; i < num; i++)
+        BabinikuGPS.Core.GachaPullResult plan = BabinikuGPS.Core.GachaOddsLogic.Roll(
+            num, GameManager.Instance.PityCounter, GameManager.Instance.Rand);
+        GameManager.Instance.SetPityCounter(plan.PityCounter);
+        for (int i = 0; i < plan.Levels.Length; i++)
         {
-            returnList.Add(RollSingleGatcha());
+            returnList.Add(RollSingleGatcha(plan.Levels[i]));
         }
-
         return returnList;
     }
 

@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -114,6 +115,10 @@ namespace BabinikuGPS.Tests.EditMode
             SetField(playerDataType, data, "pityCounter", 31);
             SetField(playerDataType, data, "freeGuidedPullUsed", true);
             SetField(playerDataType, data, "fanTokens", 17);
+            DateTime oldCreationDay = new DateTime(2020, 1, 1, 4, 0, 0);
+            SetField(playerDataType, data, "creationResetDay", oldCreationDay);
+            foreach (string name in new[] { "characters", "poiData", "territories" })
+                SetField(playerDataType, data, name, NewWithOneEntry(playerDataType.GetField(name).FieldType));
 
             playerDataType.GetMethod("MigrateIfNeeded").Invoke(data, null);
 
@@ -122,6 +127,10 @@ namespace BabinikuGPS.Tests.EditMode
             Assert.AreEqual(0, GetField(playerDataType, data, "pityCounter"));
             Assert.AreEqual(false, GetField(playerDataType, data, "freeGuidedPullUsed"));
             Assert.AreEqual(0, GetField(playerDataType, data, "fanTokens"));
+            foreach (string name in new[] { "characters", "poiData", "territories" })
+                Assert.AreEqual(0, ((ICollection)GetField(playerDataType, data, name)).Count, name);
+            Assert.AreEqual(DailyResetSchedule.GetLatestResetBoundary(DateTime.Now),
+                GetField(playerDataType, data, "creationResetDay"));
         }
 
         [Test]
@@ -136,7 +145,8 @@ namespace BabinikuGPS.Tests.EditMode
             SetField(playerDataType, data, "freeGuidedPullUsed", true);
             SetField(playerDataType, data, "fanTokens", 9);
 
-            Type jsonConvert = Type.GetType("Newtonsoft.Json.JsonConvert, Newtonsoft.Json");
+            Type jsonConvert = Type.GetType("Mapbox.Json.JsonConvert, Mapbox.Json");
+            Assert.IsNotNull(jsonConvert, "PlayerData is saved with Mapbox.Json.");
             MethodInfo serialize = jsonConvert.GetMethods().Single(m => m.Name == "SerializeObject" && m.GetParameters().Length == 1);
             MethodInfo deserialize = jsonConvert.GetMethod("DeserializeObject", new[] { typeof(string), typeof(Type) });
             string json = (string)serialize.Invoke(null, new[] { data });
@@ -146,6 +156,17 @@ namespace BabinikuGPS.Tests.EditMode
             Assert.AreEqual(creationDay, GetField(playerDataType, restored, "creationResetDay"));
             Assert.AreEqual(true, GetField(playerDataType, restored, "freeGuidedPullUsed"));
             Assert.AreEqual(9, GetField(playerDataType, restored, "fanTokens"));
+        }
+
+        private static object NewWithOneEntry(Type type)
+        {
+            object collection = Activator.CreateInstance(type);
+            Type[] args = type.GetGenericArguments();
+            if (collection is IDictionary dictionary)
+                dictionary.Add("old", 1);
+            else
+                ((IList)collection).Add(Activator.CreateInstance(args[0]));
+            return collection;
         }
 
         private static Type RuntimeType(string typeName)

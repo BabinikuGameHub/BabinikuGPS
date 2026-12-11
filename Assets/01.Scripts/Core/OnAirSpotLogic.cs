@@ -42,8 +42,6 @@ namespace BabinikuGPS.Core
     public static class OnAirSpotLogic
     {
         public const double DefaultSnapRadiusMeters = 35.0;
-        public const int LandmarkBonusP = 800;
-        public const int StationBonusP = 1500;
         public const double GridLatStepDeg = 0.0009;
         public const double GridLonStepDeg = 0.0011;
 

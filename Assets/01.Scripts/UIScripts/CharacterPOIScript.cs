@@ -51,7 +51,7 @@ public class CharacterPOIScript : MonoBehaviour
             }
             else
             {
-                _numBadge.text = familyDeployed ? "같은 계열 배치 중" : (deployedNum > 0 ? "배치중" : "0");
+                _numBadge.text = deployedNum > 0 ? "배치중" : (familyDeployed ? "계열중" : "0");
                 _numBadge.color = new Color(0.75f, 0.20f, 0.18f, 1f);
             }
         }

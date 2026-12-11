@@ -158,7 +158,7 @@ public class GameManager : MonoBehaviour
             || !GuidedPullLogic.TryCommitResult(_freeGuidedPullUsed, characters.Count, _pityCounter,
                 rolledPityCounter, out int committedPity))
             return false;
-        _pityCounter = committedPity;
+        SetPityCounter(committedPity);
         _freeGuidedPullUsed = true;
         AddObtainedCharacters(characters);
         SaveProgress();

@@ -43,10 +43,6 @@ namespace BabinikuGPS.Core
     /// </summary>
     public static class CafeIdleBonusLogic
     {
-        public const int MinClaimablePoints = 10;
-        public const int ExtraCopyRatePerHour = 5;
-        public const int MaxCountedExtraCopies = 30;
-
         public static int GetBaseHourlyRateForLevel(int level)
             => GetBaseHourlyRateForLevel(level, EconomyConfig.Default);
 

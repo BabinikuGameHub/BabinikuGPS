@@ -456,7 +456,7 @@ public class MapHudController : MonoBehaviour
                 string boostTag = EconomyCurve.IsFirstWeekBoostActive(completedDays, EconomyConfig.Default)
                     ? " · 첫 주 ×2" : string.Empty;
                 _previewDetailText.text =
-                    $"오늘 삼각형 {settledMetrics.AreaSqM:N0}m² · 획득 {settledTotal:N0}점{boostTag}{depthTag}";
+                    $"오늘 삼각형 {settledMetrics.AreaSqM:N0}m2 · 획득 {settledTotal:N0}점{boostTag}{depthTag}";
                 _previewDetailText.gameObject.SetActive(true);
             }
             else

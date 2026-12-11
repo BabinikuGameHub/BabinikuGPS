@@ -25,9 +25,10 @@ namespace BabinikuGPS.Tests.EditMode
             Assert.AreEqual(5, sorted.Count);
             Assert.AreEqual("Saruko", sorted[0].Name);   // Available, Lv3
             Assert.AreEqual("Daming", sorted[1].Name);   // Available, Lv2, 'D'
-            Assert.AreEqual("Lemomi", sorted[2].Name);   // Available, Lv2, 'L'
-            Assert.AreEqual("Ahab", sorted[3].Name);     // Available, Lv1
-            Assert.AreEqual("Kumir", sorted[4].Name);    // Deployed out (0 available)
+            Assert.AreEqual("Ahab", sorted[2].Name);     // Available, Lv1
+            Assert.AreEqual("Kumir", sorted[3].Name);    // Deployed family out
+            Assert.AreEqual("Lemomi", sorted[4].Name);   // Deployed family out
+            Assert.AreEqual(0, sorted[3].AvailableCount);
             Assert.AreEqual(0, sorted[4].AvailableCount);
         }
 
@@ -43,6 +44,22 @@ namespace BabinikuGPS.Tests.EditMode
         {
             Assert.IsTrue(PinPickerLogic.IsSameBaseName("Saruko Lv1", "Saruko Lv3"));
             Assert.IsFalse(PinPickerLogic.IsSameBaseName("Saruko", "Kumir"));
+        }
+
+        [Test]
+        public void BuildSortedOwnedList_BlocksEveryLevelOfADeployedFamily()
+        {
+            List<PinPickerEntry> sorted = PinPickerLogic.BuildSortedOwnedList(new[]
+            {
+                new PinPickerEntry("saruko1", "Saruko Lv1", 1, 1, 1),
+                new PinPickerEntry("saruko2", "Saruko Lv2", 2, 1, 0),
+                new PinPickerEntry("kumir1", "Kumir Lv1", 1, 1, 0)
+            });
+
+            PinPickerEntry sameFamily = sorted.Find(entry => entry.Id == "saruko2");
+            Assert.AreEqual(0, sameFamily.AvailableCount);
+            Assert.AreEqual(1, sorted.Find(entry => entry.Id == "kumir1").AvailableCount);
+            Assert.AreEqual("Kumir Lv1", sorted[0].Name, "The only deployable family should sort first.");
         }
     }
 }

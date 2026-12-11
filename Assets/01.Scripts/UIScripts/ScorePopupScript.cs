@@ -19,20 +19,15 @@ public class ScorePopupScript : MonoBehaviour
         public BreakdownRow(string label, string value) { Label = label; Value = value; }
     }
 
-    public static List<BreakdownRow> BuildBreakdownRows(PinScoreBreakdown breakdown, DailyDepthSettlementSummary depthSummary, long totalScore)
+    public static List<BreakdownRow> BuildBreakdownRows(PinScoreBreakdown breakdown, DailyDepthSettlementSummary depthSummary, long totalScore, bool firstWeekBoostActive = false)
     {
-        return new List<BreakdownRow>
-        {
-            new BreakdownRow("기본 면적", $"{breakdown.BaseAreaRounded:N0} m²"),
-            new BreakdownRow("캐릭터 보너스", $"+{breakdown.AreaBonusRounded:N0} P"),
-            new BreakdownRow("배수", $"×{breakdown.MultiplierX:0.##}"),
-            new BreakdownRow("모양 보너스", $"+{depthSummary.ShapeBonus.RewardPoints:N0} P"),
-            new BreakdownRow("오늘의 목표", $"+{depthSummary.DailyObjective.RewardPoints:N0} P"),
-            new BreakdownRow("주간 보너스", $"+{depthSummary.WeeklyStreak.MilestoneRewardPoints:N0} P"),
-            new BreakdownRow("최종 합계", $"{totalScore:N0} 점"),
-        };
+        List<SettlementPresentationRow> presentationRows = SettlementPresentationLogic.BuildRows(
+            breakdown, depthSummary, totalScore, firstWeekBoostActive, EconomyConfig.Default.firstWeekMultiplier);
+        List<BreakdownRow> rows = new List<BreakdownRow>(presentationRows.Count);
+        foreach (SettlementPresentationRow row in presentationRows)
+            rows.Add(new BreakdownRow(row.Label, row.Value));
+        return rows;
     }
-
     public void PopupEvent(string text)
     {
         this.gameObject.SetActive(true);
@@ -44,15 +39,14 @@ public class ScorePopupScript : MonoBehaviour
     }
 
     // 결산 내역 모달. 자동으로 사라지지 않고 확인 버튼을 눌러야 닫힌다
-    public GameObject PopupSettlementBreakdown(PinScoreBreakdown breakdown, DailyDepthSettlementSummary depthSummary, long totalScore)
+    public GameObject PopupSettlementBreakdown(PinScoreBreakdown breakdown, DailyDepthSettlementSummary depthSummary,
+        long totalScore, bool firstWeekBoostActive = false)
     {
         Transform host = transform.parent != null ? transform.parent : transform;
-        GameObject modal = BuildModal(host, BuildBreakdownRows(breakdown, depthSummary, totalScore));
-        // 프리팹의 토스트 자체는 필요 없다
+        GameObject modal = BuildModal(host, BuildBreakdownRows(breakdown, depthSummary, totalScore, firstWeekBoostActive));
         Destroy(this.gameObject);
         return modal;
     }
-
     private static GameObject BuildModal(Transform host, List<BreakdownRow> rows)
     {
         GameObject root = new GameObject("SettlementBreakdownModal", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));

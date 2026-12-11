@@ -41,6 +41,10 @@ namespace Mapbox.Examples
 
     public class MapPOIManager : MonoBehaviour
     {
+        public static long CalculateSettlementScore(long triangleScore, int dailyDepthBonuses,
+            int completedResetDays, EconomyConfig config)
+            => EconomyCurve.ApplyFirstWeekBoost(triangleScore, dailyDepthBonuses, completedResetDays, config);
+
         public static MapPOIManager Instance;
 
         public bool isDebug;
@@ -891,11 +895,13 @@ namespace Mapbox.Examples
             _areaPlus = breakdown.AreaBonusP;
             _multiplier = breakdown.MultiplierX;
             // M9 shape, daily objective, and weekly milestone rewards are additive to the settled pin score.
-            long totalScore = EconomyCurve.CalculateWalkSettlement(
+            int completedDays = EconomyCurve.GetEffectiveCompletedResetDays(
+                GameManager.Instance.CreationResetDay, DateTime.Now, EconomyConfig.Default);
+            bool firstWeekBoostActive = EconomyCurve.IsFirstWeekBoostActive(completedDays, EconomyConfig.Default);
+            long totalScore = CalculateSettlementScore(
                 breakdown.TotalScore,
                 depthSummary.TotalBonusPoints,
-                GameManager.Instance.CreationResetDay,
-                DateTime.Now,
+                completedDays,
                 EconomyConfig.Default);
 
             if (!_locationDatas.Any(x => x.isDebug))
@@ -918,7 +924,7 @@ namespace Mapbox.Examples
 
             _sliverWarningAcknowledged = false;
             AudioManager.Instance?.PlaySettlementChime();
-            GameManager.Instance.PopupSettlementBreakdown(breakdown, depthSummary, totalScore);
+            GameManager.Instance.PopupSettlementBreakdown(breakdown, depthSummary, totalScore, firstWeekBoostActive);
 
             GameManager.Instance.SaveProgress();
             LocalNotificationManager.Instance?.RefreshSchedule();

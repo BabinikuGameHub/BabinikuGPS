@@ -61,7 +61,8 @@ public class POIPanelScript : PanelScript
 
             GameObject newPOI = Instantiate(_poiPrefab, _characterHolder.transform);
             CharacterPOIScript cpoiScript = newPOI.GetComponent<CharacterPOIScript>();
-            cpoiScript.InitializeWSO(charSO, entry.AvailableCount, entry.OwnedCount, entry.DeployedCount);
+            cpoiScript.InitializeWSO(charSO, entry.AvailableCount, entry.OwnedCount,
+                entry.DeployedCount, entry.IsFamilyDeployed);
         }
 
         UpdateEmptyState(sorted.Count == 0);

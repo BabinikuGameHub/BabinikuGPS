@@ -22,17 +22,17 @@ namespace BabinikuGPS.Core
 
     public readonly struct PinScoreBreakdown
     {
-        public readonly double BaseAreaSqM;
+        public readonly double BasePoints;
         public readonly double AreaBonusP;
         public readonly double MultiplierX;
         public readonly long TotalScore;
 
-        public long BaseAreaRounded => ClampDoubleToNonNegativeLong(Math.Round(BaseAreaSqM, MidpointRounding.ToEven));
+        public long BasePointsRounded => ClampDoubleToNonNegativeLong(Math.Round(BasePoints, MidpointRounding.ToEven));
         public long AreaBonusRounded => ClampDoubleToNonNegativeLong(Math.Round(AreaBonusP, MidpointRounding.ToEven));
 
-        public PinScoreBreakdown(double baseAreaSqM, double areaBonusP, double multiplierX, long totalScore)
+        public PinScoreBreakdown(double basePoints, double areaBonusP, double multiplierX, long totalScore)
         {
-            BaseAreaSqM = baseAreaSqM;
+            BasePoints = basePoints;
             AreaBonusP = areaBonusP;
             MultiplierX = multiplierX;
             TotalScore = totalScore;
@@ -56,10 +56,7 @@ namespace BabinikuGPS.Core
             IReadOnlyList<PinAbilityStep> steps, EconomyConfig config)
         {
             config = config ?? EconomyConfig.Default;
-            double effectiveArea = EconomyCurve.EffectiveArea(baseAreaSqM, longestLegMeters, config);
-            double sqrtArea = Math.Sqrt(effectiveArea);
-            double softCap = Math.Max(1, config.sqrtAreaSoftCapMeters);
-            double curvedBase = sqrtArea / (1.0 + sqrtArea / softCap) * Math.Max(0, config.pointsPerSqrtSquareMeter);
+            double curvedBase = EconomyCurve.EvaluateBasePoints(baseAreaSqM, longestLegMeters, config);
             return Evaluate(curvedBase, steps, Math.Max(1, config.maxSquadMultiplier));
         }
 

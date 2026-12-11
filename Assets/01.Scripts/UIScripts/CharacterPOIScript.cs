@@ -22,12 +22,15 @@ public class CharacterPOIScript : MonoBehaviour
     }
 
     public void InitializeWSO(CharacterSO charSO, int availableNum, int ownedNum, int deployedNum)
+        => InitializeWSO(charSO, availableNum, ownedNum, deployedNum, deployedNum > 0);
+
+    public void InitializeWSO(CharacterSO charSO, int availableNum, int ownedNum, int deployedNum, bool familyDeployed)
     {
         _characterSO = charSO;
-        count = availableNum;
+        count = familyDeployed ? 0 : availableNum;
         _spriteRenderer.sprite = charSO.CharacterSprite;
 
-        bool canUse = availableNum > 0;
+        bool canUse = count > 0;
         _spriteRenderer.color = canUse ? Color.white : new Color(0.45f, 0.45f, 0.50f, 0.65f);
 
         if (_button == null)
@@ -48,7 +51,7 @@ public class CharacterPOIScript : MonoBehaviour
             }
             else
             {
-                _numBadge.text = deployedNum > 0 ? "배치중" : "0";
+                _numBadge.text = familyDeployed ? "같은 계열 배치 중" : (deployedNum > 0 ? "배치중" : "0");
                 _numBadge.color = new Color(0.75f, 0.20f, 0.18f, 1f);
             }
         }

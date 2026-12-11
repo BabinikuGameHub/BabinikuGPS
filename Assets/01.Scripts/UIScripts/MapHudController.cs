@@ -15,6 +15,10 @@ using UnityEngine.UI;
 /// </summary>
 public class MapHudController : MonoBehaviour
 {
+    public static long CalculatePreviewSettlementForDays(long triangleScore, int dailyDepthBonuses,
+        int completedResetDays, EconomyConfig config)
+        => EconomyCurve.ApplyFirstWeekBoost(triangleScore, dailyDepthBonuses, completedResetDays, config);
+
     private static readonly Color ButtonNeutralColor = new Color(0.86f, 0.89f, 0.93f, 0.96f);
     private static readonly Color ButtonReadyColor = new Color(1.00f, 0.85f, 0.28f, 1.00f);
     private static readonly Color ButtonSliverColor = new Color(1.00f, 0.62f, 0.44f, 1.00f);
@@ -442,11 +446,17 @@ public class MapHudController : MonoBehaviour
             }
             else if (_poiManager.TryGetScorePreview(out TriangleMetrics settledMetrics, out PinScoreBreakdown settledBreakdown))
             {
-                string depthTag = _poiManager.TryGetDepthPreview(out DailyDepthSettlementSummary settledDepth)
-                    ? BuildDepthBonusTag(settledDepth)
-                    : string.Empty;
+                bool hasDepth = _poiManager.TryGetDepthPreview(out DailyDepthSettlementSummary settledDepth);
+                string depthTag = hasDepth ? BuildDepthBonusTag(settledDepth) : string.Empty;
+                int completedDays = GameManager.Instance != null
+                    ? EconomyCurve.GetEffectiveCompletedResetDays(GameManager.Instance.CreationResetDay, DateTime.Now, EconomyConfig.Default)
+                    : int.MaxValue;
+                long settledTotal = CalculatePreviewSettlementForDays(
+                    settledBreakdown.TotalScore, hasDepth ? settledDepth.TotalBonusPoints : 0, completedDays, EconomyConfig.Default);
+                string boostTag = EconomyCurve.IsFirstWeekBoostActive(completedDays, EconomyConfig.Default)
+                    ? " · 첫 주 ×2" : string.Empty;
                 _previewDetailText.text =
-                    $"오늘 삼각형 {settledMetrics.AreaSqM:N0}m2 · 획득 {DailyTriangleDepthLogic.CombineTotalScore(settledBreakdown.TotalScore, settledDepth):N0}점{depthTag}";
+                    $"오늘 삼각형 {settledMetrics.AreaSqM:N0}m² · 획득 {settledTotal:N0}점{boostTag}{depthTag}";
                 _previewDetailText.gameObject.SetActive(true);
             }
             else
@@ -458,13 +468,15 @@ public class MapHudController : MonoBehaviour
         }
         else if (pinCount <= 0)
         {
-            bool showPlacePinHint = GameManager.Instance != null && GameManager.Instance.FreeGuidedPullUsed;
+            bool showPlacePinHint = GameManager.Instance != null
+                && OnboardingHintLogic.ShouldShowFirstPinHint(
+                    GameManager.Instance.FreeGuidedPullUsed, GameManager.Instance.LifetimeRecords.TotalTrianglesSettled);
             _previewCardGo.SetActive(showPlacePinHint);
             if (showPlacePinHint)
             {
-                _previewTitleText.text = "첫 핀을 놓아 보세요";
+                _previewTitleText.text = OnboardingHintLogic.FirstPinHintTitleKo;
                 _previewTitleText.color = new Color(1.00f, 0.88f, 0.42f, 1f);
-                _previewDetailText.text = "지도에서 장소를 선택해 첫 핀을 배치하세요.";
+                _previewDetailText.text = OnboardingHintLogic.FirstPinHintBodyKo;
                 _previewDetailText.gameObject.SetActive(true);
                 _previewWarningText.gameObject.SetActive(false);
             }
@@ -493,7 +505,6 @@ public class MapHudController : MonoBehaviour
             _previewCardGo.SetActive(true);
             isSliver = metrics.IsSliver;
 
-            _previewTitleText.text = $"예상 점수 {breakdown.TotalScore:N0}점";
             _previewTitleText.color = isSliver
                 ? new Color(1.00f, 0.62f, 0.44f, 1f)
                 : new Color(1.00f, 0.88f, 0.40f, 1f);
@@ -508,13 +519,14 @@ public class MapHudController : MonoBehaviour
 
             _previewDetailText.text =
                 $"넓이 {metrics.AreaSqM:N0}m2 (+{breakdown.AreaBonusRounded:N0}) x {breakdown.MultiplierX:0.##} · 변 {metrics.SideAB:0}/{metrics.SideBC:0}/{metrics.SideCA:0}m{bonusTag}";
-            long previewSettlement = EconomyCurve.CalculateWalkSettlement(
-                breakdown.TotalScore,
-                depth.TotalBonusPoints,
-                GameManager.Instance != null ? GameManager.Instance.CreationResetDay : default,
-                DateTime.Now,
-                EconomyConfig.Default);
-            _previewTitleText.text = $"예상 점수 {previewSettlement:N0}점";
+            int completedDays = GameManager.Instance != null
+                ? EconomyCurve.GetEffectiveCompletedResetDays(GameManager.Instance.CreationResetDay, DateTime.Now, EconomyConfig.Default)
+                : int.MaxValue;
+            long previewSettlement = CalculatePreviewSettlementForDays(
+                breakdown.TotalScore, depth.TotalBonusPoints, completedDays, EconomyConfig.Default);
+            string boostTag = EconomyCurve.IsFirstWeekBoostActive(completedDays, EconomyConfig.Default)
+                ? " · 첫 주 ×2" : string.Empty;
+            _previewTitleText.text = $"예상 점수 {previewSettlement:N0}점{boostTag}";
             _previewDetailText.gameObject.SetActive(true);
 
             _previewWarningText.gameObject.SetActive(isSliver);

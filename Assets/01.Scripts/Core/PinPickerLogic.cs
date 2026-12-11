@@ -10,16 +10,18 @@ namespace BabinikuGPS.Core
         public readonly int Level;
         public readonly int OwnedCount;
         public readonly int DeployedCount;
+        public readonly bool IsFamilyDeployed;
 
-        public int AvailableCount => Math.Max(0, OwnedCount - Math.Max(0, DeployedCount));
+        public int AvailableCount => IsFamilyDeployed ? 0 : Math.Max(0, OwnedCount - Math.Max(0, DeployedCount));
 
-        public PinPickerEntry(string id, string name, int level, int ownedCount, int deployedCount)
+        public PinPickerEntry(string id, string name, int level, int ownedCount, int deployedCount, bool isFamilyDeployed = false)
         {
             Id = id ?? string.Empty;
             Name = name ?? string.Empty;
             Level = level;
             OwnedCount = ownedCount;
             DeployedCount = deployedCount;
+            IsFamilyDeployed = isFamilyDeployed;
         }
     }
 
@@ -42,10 +44,26 @@ namespace BabinikuGPS.Core
             if (entries == null)
                 return result;
 
+            HashSet<string> deployedFamilies = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (PinPickerEntry entry in entries)
+            {
+                if (entry.DeployedCount > 0)
+                {
+                    string family = CharacterPromotionLogic.NormalizeCharacterBaseName(entry.Name);
+                    if (!string.IsNullOrEmpty(family))
+                        deployedFamilies.Add(family);
+                }
+            }
+
             foreach (PinPickerEntry entry in entries)
             {
                 if (entry.OwnedCount > 0)
-                    result.Add(entry);
+                {
+                    string family = CharacterPromotionLogic.NormalizeCharacterBaseName(entry.Name);
+                    bool familyDeployed = !string.IsNullOrEmpty(family) && deployedFamilies.Contains(family);
+                    result.Add(new PinPickerEntry(entry.Id, entry.Name, entry.Level,
+                        entry.OwnedCount, entry.DeployedCount, familyDeployed));
+                }
             }
 
             result.Sort(CompareEntries);

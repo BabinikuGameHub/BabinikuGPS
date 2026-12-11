@@ -12,7 +12,7 @@ namespace BabinikuGPS.Tests.EditMode
         {
             PinScoreBreakdown huge = PinScoringEngine.Evaluate(double.MaxValue, null);
             Assert.AreEqual(long.MaxValue, huge.TotalScore);
-            Assert.AreEqual(long.MaxValue, huge.BaseAreaRounded);
+            Assert.AreEqual(long.MaxValue, huge.BasePointsRounded);
             PinScoreBreakdown midpoint = PinScoringEngine.Evaluate(2.5, null);
             Assert.AreEqual(2L, midpoint.TotalScore);
         }
@@ -71,7 +71,7 @@ namespace BabinikuGPS.Tests.EditMode
                 double.NaN,
                 new List<PinAbilityStep> { kumir });
 
-            Assert.AreEqual(0.0, breakdown.BaseAreaSqM, 1e-6);
+            Assert.AreEqual(0.0, breakdown.BasePoints, 1e-6);
             Assert.AreEqual(200, breakdown.TotalScore);
         }
     }

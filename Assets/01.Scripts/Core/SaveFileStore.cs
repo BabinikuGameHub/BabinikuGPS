@@ -27,7 +27,7 @@ namespace BabinikuGPS.Core
 
     public static class SaveFileStore
     {
-        public const int CurrentSaveVersion = 6;
+        public const int CurrentSaveVersion = 7;
         private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
 
         public static string GetBackupPath(string filePath) => filePath + ".bak";

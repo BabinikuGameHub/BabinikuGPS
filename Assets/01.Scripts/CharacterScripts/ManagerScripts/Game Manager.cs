@@ -71,6 +71,9 @@ public class GameManager : MonoBehaviour
     private PlayerLifetimeRecords _lifetimeRecords = new();
     private bool _hasCompletedTutorial;
     private long _lastCafeClaimUtcTicks;
+    private int _pityCounter;
+    private bool _freeGuidedPullUsed;
+    private DateTime _creationResetDay;
     private HashSet<string> _claimedSpotIdsToday = new();
     private TerritoryHistory _territoryHistory = new();
 
@@ -82,6 +85,9 @@ public class GameManager : MonoBehaviour
     public TerritoryHistory TerritoryHistory => _territoryHistory;
     public bool HasCompletedTutorial => _hasCompletedTutorial;
     public long LastCafeClaimUtcTicks => _lastCafeClaimUtcTicks;
+    public int PityCounter => _pityCounter;
+    public bool FreeGuidedPullUsed => _freeGuidedPullUsed;
+    public DateTime CreationResetDay => _creationResetDay;
     public IReadOnlyCollection<string> ClaimedSpotIdsToday => _claimedSpotIdsToday;
 
     public bool HasClaimedSpotToday(string spotId)
@@ -202,6 +208,22 @@ public class GameManager : MonoBehaviour
             ? new HashSet<string>(claimedSpotIds.Where(id => !string.IsNullOrEmpty(id)))
             : new HashSet<string>();
         ClaimedSpotsChanged?.Invoke();
+    }
+
+    public void SetEconomySaveData(int pityCounter, DateTime creationResetDay, bool freeGuidedPullUsed)
+    {
+        _pityCounter = Math.Max(0, pityCounter);
+        _creationResetDay = creationResetDay == default
+            ? DailyResetSchedule.GetLatestResetBoundary(DateTime.Now) : creationResetDay;
+        _freeGuidedPullUsed = freeGuidedPullUsed;
+    }
+
+    public void SetPityCounter(int value) => _pityCounter = Math.Max(0, value);
+    public bool TryMarkFreeGuidedPullUsed()
+    {
+        if (_freeGuidedPullUsed) return false;
+        _freeGuidedPullUsed = true;
+        return true;
     }
 
     public void SetLifetimeData(PlayerLifetimeRecords records, bool hasCompletedTutorial)
@@ -544,6 +566,9 @@ public class PlayerData
     public double largestTriangleAreaSqM;
     public long totalPointsEarned;
     public bool hasCompletedTutorial;
+    public DateTime creationResetDay;
+    public int pityCounter;
+    public bool freeGuidedPullUsed;
     public long lastCafeClaimUtcTicks;
     public List<string> claimedSpotIdsToday;
     // v5: 결산한 삼각형 전부(꼭짓점 3개, 날짜, 점수). v1~v4 세이브에는 없으므로 null로 읽힌다
@@ -617,6 +642,9 @@ public class PlayerData
             hasCompletedTutorial = tutorialDone,
             lastCafeClaimUtcTicks = lastCafeClaimUtcTicks,
             claimedSpotIdsToday = claimedSpots != null ? claimedSpots.Where(s => !string.IsNullOrEmpty(s)).Distinct().ToList() : new List<string>(),
+            creationResetDay = GameManager.Instance.CreationResetDay,
+            pityCounter = GameManager.Instance.PityCounter,
+            freeGuidedPullUsed = GameManager.Instance.FreeGuidedPullUsed,
             territories = GameManager.Instance.TerritoryHistory != null
                 ? GameManager.Instance.TerritoryHistory.ToSaveData()
                 : new List<TerritoryRecord>(),
@@ -695,10 +723,13 @@ public class PlayerData
         return new PlayerData
         {
             version = CURRENT_VERSION,
-            points = 25000,
+            points = EconomyConfig.Default.newSavePoints,
             characters = new Dictionary<string, int>(),
             poiData = new List<POICharacterData>(),
             ResetTime = DateTime.Now,
+            creationResetDay = DailyResetSchedule.GetLatestResetBoundary(DateTime.Now),
+            pityCounter = 0,
+            freeGuidedPullUsed = false,
             RemainingPins = 3,
             MaxPins = 3,
             HasResolvedToday = false,
@@ -714,6 +745,32 @@ public class PlayerData
     {
         if (version >= CURRENT_VERSION)
             return;
+
+        if (version < 7)
+        {
+            PlayerData fresh = CreateDefaultNewSave();
+            points = fresh.points;
+            characters = fresh.characters;
+            currentCharacters = null;
+            poiData = fresh.poiData;
+            ResetTime = fresh.ResetTime;
+            RemainingPins = fresh.RemainingPins;
+            MaxPins = fresh.MaxPins;
+            HasResolvedToday = false;
+            totalTrianglesSettled = 0;
+            bestSingleDayScore = 0;
+            largestTriangleAreaSqM = 0;
+            totalPointsEarned = 0;
+            hasCompletedTutorial = false;
+            lastCafeClaimUtcTicks = 0;
+            claimedSpotIdsToday = fresh.claimedSpotIdsToday;
+            territories = fresh.territories;
+            creationResetDay = fresh.creationResetDay;
+            pityCounter = 0;
+            freeGuidedPullUsed = false;
+            version = CURRENT_VERSION;
+            return;
+        }
 
         characters ??= new Dictionary<string, int>();
 
@@ -764,6 +821,7 @@ public class PlayerData
             // v5 -> v6: points/bestSingleDayScore widened to long (JSON numbers are compatible), saves are now atomic
             points = Math.Max(0L, points);
             bestSingleDayScore = Math.Max(0L, bestSingleDayScore);
+            creationResetDay = creationResetDay == default ? DailyResetSchedule.GetLatestResetBoundary(DateTime.Now) : creationResetDay;
             version = CURRENT_VERSION;
         }
     }
@@ -775,6 +833,7 @@ public class PlayerData
         GameManager.Instance.SetLastResetTime(ResetTime);
         GameManager.Instance.SetResolveNum(HasResolvedToday ? 0 : 1);
         GameManager.Instance.SetCafeAndSpotData(lastCafeClaimUtcTicks, claimedSpotIdsToday);
+        GameManager.Instance.SetEconomySaveData(pityCounter, creationResetDay, freeGuidedPullUsed);
         GameManager.Instance.SetLifetimeData(
             new PlayerLifetimeRecords(
                 totalTrianglesSettled,

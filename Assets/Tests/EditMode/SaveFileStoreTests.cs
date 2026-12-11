@@ -54,6 +54,16 @@ namespace BabinikuGPS.Tests.EditMode
         }
 
         [Test]
+        public void CurrentVersion_IsSevenAndLoadsV6ForFreshStartHandling()
+        {
+            Assert.AreEqual(7, SaveFileStore.CurrentSaveVersion);
+            File.WriteAllText(_path, "legacy");
+            SaveLoadResult<Save> result = SaveFileStore.LoadWithRecovery(_path, Parse, s => s.Version);
+            Assert.AreEqual(SaveLoadStatus.Ok, result.Status);
+            Assert.AreEqual(6, result.DetectedVersion);
+        }
+
+        [Test]
         public void LoadWithRecovery_LoadsMainThenBackupAndQuarantinesCorruptMain()
         {
             File.WriteAllText(_path, "broken");

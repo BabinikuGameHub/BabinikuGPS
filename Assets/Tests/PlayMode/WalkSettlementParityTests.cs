@@ -24,7 +24,7 @@ namespace BabinikuGPS.Tests.PlayMode
                 "MapHudController", "CalculatePreviewSettlementForDays",
                 5000L, 986, completedResetDays, config);
             long settlement = (long)InvokeRuntimeStatic(
-                "MapPOIManager", "CalculateSettlementScore",
+                "Mapbox.Examples.MapPOIManager", "CalculateSettlementScore",
                 5000L, 986, completedResetDays, config);
             object popupRows = InvokeRuntimeStatic(
                 "ScorePopupScript", "BuildBreakdownRows",

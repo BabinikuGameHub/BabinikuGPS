@@ -28,12 +28,12 @@ MonoBehaviour:
   maxCafeExtraCopies: 30
   maxCafeAccumulationHours: 12
   minCafeClaimPoints: 10
-  damingPBonusLv1: 2600
-  damingPBonusLv2: 4800
-  damingPBonusLv3: 7500
-  kumirPBonusLv1: 900
-  kumirPBonusLv2: 1500
-  kumirPBonusLv3: 2200
+  damingPBonusLv1: 450
+  damingPBonusLv2: 530
+  damingPBonusLv3: 600
+  kumirPBonusLv1: 250
+  kumirPBonusLv2: 300
+  kumirPBonusLv3: 350
   biomeBonusPLevel1: 100
   biomeBonusPLevel2: 175
   biomeBonusPLevel3: 300

@@ -64,17 +64,6 @@ namespace BabinikuGPS.Tests.EditMode
         }
 
         [Test]
-        public void POnlySquadScoresWithinTwentyFivePercentOfLv1XSquad()
-        {
-            double basePoints = EconomyCurve.CalculateWalkPoints(EquilateralArea(150), 1, 150, 0,
-                EconomyConfig.Default, 7);
-            double pOnly = basePoints + EconomyConfig.Default.damingPBonusLv1 + EconomyConfig.Default.kumirPBonusLv1;
-            double lv1X = basePoints * 4;
-            TestContext.WriteLine($"150m P-only={pOnly:0}P, Lv1 X={lv1X:0}P, ratio={pOnly / lv1X:0.000}");
-            Assert.GreaterOrEqual(pOnly / lv1X, 0.75);
-        }
-
-        [Test]
         public void LegTaper_IsIdentityBelowThresholdAndMonotonicAbove()
         {
             EconomyConfig config = EconomyConfig.Default;

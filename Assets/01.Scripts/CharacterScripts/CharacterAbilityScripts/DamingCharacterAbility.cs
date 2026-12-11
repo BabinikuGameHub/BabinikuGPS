@@ -10,7 +10,7 @@ public class DamingCharacterAbility : CharacterAbility
     {
         double AdditionValue = 0;
 
-        if (otherCharacterReference.All(x => x.Type == PinType.ADD))
+        if (otherCharacterReference.Any(x => x != null && x.Type == PinType.ADD))
         {
             if (_level == 1)
             {

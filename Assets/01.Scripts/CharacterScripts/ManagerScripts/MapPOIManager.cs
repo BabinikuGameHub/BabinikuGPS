@@ -721,6 +721,22 @@ namespace Mapbox.Examples
         }
 
 
+        public static PinAbilityStep CreateAbilityStep(CharacterAbility ability, List<CharacterSO> otherCharacters)
+        {
+            return new PinAbilityStep(
+                p =>
+                {
+                    ability.AddCharacterReferences(otherCharacters);
+                    return ability.CalculatePValue(p);
+                },
+                x =>
+                {
+                    ability.AddCharacterReferences(otherCharacters);
+                    return ability.CalculateXValue(x);
+                },
+                ability is SarukoCharacterAbility);
+        }
+
         public PinScoreBreakdown EvaluateCurrentPins(double baseAreaSqM)
         {
             List<POICharacterData> validPinDatas = new();
@@ -749,20 +765,7 @@ namespace Mapbox.Examples
 
                 List<CharacterSO> referenceList = new(charSOList);
                 referenceList.RemoveAt(i);
-                bool isMultiplicativeX = ability is SarukoCharacterAbility;
-
-                steps.Add(new PinAbilityStep(
-                    p =>
-                    {
-                        ability.AddCharacterReferences(referenceList);
-                        return ability.CalculatePValue(p);
-                    },
-                    x =>
-                    {
-                        ability.AddCharacterReferences(referenceList);
-                        return ability.CalculateXValue(x);
-                    },
-                    isMultiplicativeX));
+                steps.Add(CreateAbilityStep(ability, referenceList));
 
                 if (!pinData.isDebug)
                 {

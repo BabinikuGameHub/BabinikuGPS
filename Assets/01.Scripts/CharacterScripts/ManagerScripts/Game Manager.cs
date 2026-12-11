@@ -72,6 +72,7 @@ public class GameManager : MonoBehaviour
     private bool _hasCompletedTutorial;
     private long _lastCafeClaimUtcTicks;
     private int _pityCounter;
+    private int _fanTokens;
     private bool _freeGuidedPullUsed;
     private DateTime _creationResetDay;
     private HashSet<string> _claimedSpotIdsToday = new();
@@ -86,6 +87,7 @@ public class GameManager : MonoBehaviour
     public bool HasCompletedTutorial => _hasCompletedTutorial;
     public long LastCafeClaimUtcTicks => _lastCafeClaimUtcTicks;
     public int PityCounter => _pityCounter;
+    public int FanTokens => _fanTokens;
     public bool FreeGuidedPullUsed => _freeGuidedPullUsed;
     public DateTime CreationResetDay => _creationResetDay;
     public IReadOnlyCollection<string> ClaimedSpotIdsToday => _claimedSpotIdsToday;
@@ -235,12 +237,13 @@ public class GameManager : MonoBehaviour
         ClaimedSpotsChanged?.Invoke();
     }
 
-    public void SetEconomySaveData(int pityCounter, DateTime creationResetDay, bool freeGuidedPullUsed)
+    public void SetEconomySaveData(int pityCounter, DateTime creationResetDay, bool freeGuidedPullUsed, int fanTokens)
     {
         _pityCounter = Math.Max(0, pityCounter);
         _creationResetDay = creationResetDay == default
             ? DailyResetSchedule.GetLatestResetBoundary(DateTime.Now) : creationResetDay;
         _freeGuidedPullUsed = freeGuidedPullUsed;
+        _fanTokens = Math.Max(0, fanTokens);
     }
 
     public void SetPityCounter(int value) => _pityCounter = Math.Max(0, value);
@@ -440,6 +443,18 @@ public class GameManager : MonoBehaviour
             {
                 _currentCharacters.Add(addingCharacter, 1);
             }
+
+            if (addingCharacter.Level == CharacterPromotionLogic.MaxLevel)
+            {
+                int owned = GetOwnedCharacterCount(addingCharacter);
+                int deployed = MapPOIManager.Instance != null ? MapPOIManager.Instance.GetDeployedCount(addingCharacter) : 0;
+                int convertible = FanTokenLogic.GetConvertibleCopies(addingCharacter.Level, owned, deployed);
+                if (convertible > 0)
+                {
+                    _currentCharacters[addingCharacter] = owned - convertible;
+                    _fanTokens = (int)Math.Min(int.MaxValue, (long)_fanTokens + convertible);
+                }
+            }
         }
 
         if (CafeFieldManager.Instance != null && CafeFieldManager.Instance.gameObject.activeInHierarchy)
@@ -594,6 +609,7 @@ public class PlayerData
     public DateTime creationResetDay;
     public int pityCounter;
     public bool freeGuidedPullUsed;
+    public int fanTokens;
     public long lastCafeClaimUtcTicks;
     public List<string> claimedSpotIdsToday;
     // v5: 결산한 삼각형 전부(꼭짓점 3개, 날짜, 점수). v1~v4 세이브에는 없으므로 null로 읽힌다
@@ -670,6 +686,7 @@ public class PlayerData
             creationResetDay = GameManager.Instance.CreationResetDay,
             pityCounter = GameManager.Instance.PityCounter,
             freeGuidedPullUsed = GameManager.Instance.FreeGuidedPullUsed,
+            fanTokens = GameManager.Instance.FanTokens,
             territories = GameManager.Instance.TerritoryHistory != null
                 ? GameManager.Instance.TerritoryHistory.ToSaveData()
                 : new List<TerritoryRecord>(),
@@ -755,6 +772,7 @@ public class PlayerData
             creationResetDay = DailyResetSchedule.GetLatestResetBoundary(DateTime.Now),
             pityCounter = 0,
             freeGuidedPullUsed = false,
+            fanTokens = 0,
             RemainingPins = 3,
             MaxPins = 3,
             HasResolvedToday = false,
@@ -793,6 +811,7 @@ public class PlayerData
             creationResetDay = fresh.creationResetDay;
             pityCounter = 0;
             freeGuidedPullUsed = false;
+            fanTokens = 0;
             version = CURRENT_VERSION;
             return;
         }
@@ -858,7 +877,7 @@ public class PlayerData
         GameManager.Instance.SetLastResetTime(ResetTime);
         GameManager.Instance.SetResolveNum(HasResolvedToday ? 0 : 1);
         GameManager.Instance.SetCafeAndSpotData(lastCafeClaimUtcTicks, claimedSpotIdsToday);
-        GameManager.Instance.SetEconomySaveData(pityCounter, creationResetDay, freeGuidedPullUsed);
+        GameManager.Instance.SetEconomySaveData(pityCounter, creationResetDay, freeGuidedPullUsed, fanTokens);
         GameManager.Instance.SetLifetimeData(
             new PlayerLifetimeRecords(
                 totalTrianglesSettled,

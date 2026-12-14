@@ -34,6 +34,7 @@ namespace BabinikuGPS.Core
         public const int SaveVersion = 5;
 
         private const double MinAreaSqM = 1.0;
+        private const double BboxDegEps = 1e-9;
 
         private readonly List<TerritoryRecord> _records = new List<TerritoryRecord>();
         private bool _totalAreaDirty = true;
@@ -77,6 +78,36 @@ namespace BabinikuGPS.Core
             if (double.IsNaN(area) || area < MinAreaSqM)
                 return false;
 
+            if (!_totalAreaDirty)
+            {
+                double newMinLat = Math.Min(lat1, Math.Min(lat2, lat3));
+                double newMaxLat = Math.Max(lat1, Math.Max(lat2, lat3));
+                double newMinLon = Math.Min(lon1, Math.Min(lon2, lon3));
+                double newMaxLon = Math.Max(lon1, Math.Max(lon2, lon3));
+
+                bool overlapsAny = false;
+                for (int i = 0; i < _records.Count; i++)
+                {
+                    TerritoryRecord r = _records[i];
+                    double rMinLat = Math.Min(r.Lat1, Math.Min(r.Lat2, r.Lat3));
+                    double rMaxLat = Math.Max(r.Lat1, Math.Max(r.Lat2, r.Lat3));
+                    double rMinLon = Math.Min(r.Lon1, Math.Min(r.Lon2, r.Lon3));
+                    double rMaxLon = Math.Max(r.Lon1, Math.Max(r.Lon2, r.Lon3));
+
+                    if (newMinLat <= rMaxLat + BboxDegEps && rMinLat <= newMaxLat + BboxDegEps &&
+                        newMinLon <= rMaxLon + BboxDegEps && rMinLon <= newMaxLon + BboxDegEps)
+                    {
+                        overlapsAny = true;
+                        break;
+                    }
+                }
+
+                if (!overlapsAny)
+                    _cachedTotalAreaSqM += area;
+                else
+                    _totalAreaDirty = true;
+            }
+
             _records.Add(new TerritoryRecord
             {
                 Lat1 = lat1, Lon1 = lon1,
@@ -86,7 +117,6 @@ namespace BabinikuGPS.Core
                 Score = Math.Max(0L, score),
                 AreaSqM = area
             });
-            _totalAreaDirty = true;
             return true;
         }
 
@@ -98,7 +128,10 @@ namespace BabinikuGPS.Core
             return copy;
         }
 
-        /// <summary>Builds a history from saved records. Null (old saves) gives an empty history; corrupt rows are dropped.</summary>
+        /// <summary>
+        /// Builds a history from saved records. Null (old saves) gives an empty history; corrupt rows
+        /// (including rows with degenerate corners, as SaveVersion 5 always stored corners) are dropped.
+        /// </summary>
         public static TerritoryHistory FromSaveData(IEnumerable<TerritoryRecord> saved)
         {
             TerritoryHistory history = new TerritoryHistory();
@@ -112,17 +145,15 @@ namespace BabinikuGPS.Core
                 if (!IsValidCorner(r.Lat1, r.Lon1) || !IsValidCorner(r.Lat2, r.Lon2) || !IsValidCorner(r.Lat3, r.Lon3))
                     continue;
 
+                double geomArea = GeoTriangleMath.EvaluateTriangle(r.Lat1, r.Lon1, r.Lat2, r.Lon2, r.Lat3, r.Lon3).AreaSqM;
+                if (double.IsNaN(geomArea) || geomArea < MinAreaSqM)
+                    continue;
+
                 TerritoryRecord copy = r.Clone();
                 copy.SettledOn ??= string.Empty;
                 copy.Score = Math.Max(0L, copy.Score);
                 if (double.IsNaN(copy.AreaSqM) || double.IsInfinity(copy.AreaSqM) || copy.AreaSqM <= 0.0)
-                {
-                    copy.AreaSqM = GeoTriangleMath.EvaluateTriangle(
-                        copy.Lat1, copy.Lon1, copy.Lat2, copy.Lon2, copy.Lat3, copy.Lon3).AreaSqM;
-                }
-
-                if (double.IsNaN(copy.AreaSqM) || copy.AreaSqM < MinAreaSqM)
-                    continue;
+                    copy.AreaSqM = geomArea;
 
                 history._records.Add(copy);
             }
@@ -224,35 +255,45 @@ namespace BabinikuGPS.Core
                 maxLon[i] = Math.Max(r.Lon1, Math.Max(r.Lon2, r.Lon3));
             }
 
-            const double degEps = 1e-9;
             const double degToRad = Math.PI / 180.0;
             const double metersPerDegLat = GeoTriangleMath.EarthRadiusMeters * degToRad;
+
+            // Sort indices by minLat so connected-component discovery can prune once minLat exceeds maxLat.
+            int[] sortedByMinLat = new int[n];
+            for (int i = 0; i < n; i++)
+                sortedByMinLat[i] = i;
+            Array.Sort(sortedByMinLat, (a, b) => minLat[a].CompareTo(minLat[b]));
 
             bool[] visited = new bool[n];
             List<int> component = new List<int>();
             Queue<int> queue = new Queue<int>();
             double total = 0.0;
 
-            for (int i = 0; i < n; i++)
+            for (int s = 0; s < n; s++)
             {
-                if (visited[i])
+                int start = sortedByMinLat[s];
+                if (visited[start])
                     continue;
 
-                visited[i] = true;
+                visited[start] = true;
                 component.Clear();
-                queue.Enqueue(i);
+                queue.Enqueue(start);
 
                 while (queue.Count > 0)
                 {
                     int cur = queue.Dequeue();
                     component.Add(cur);
+                    double curMaxLatLimit = maxLat[cur] + BboxDegEps;
 
-                    for (int j = 0; j < n; j++)
+                    for (int k = 0; k < n; k++)
                     {
+                        int j = sortedByMinLat[k];
+                        if (minLat[j] > curMaxLatLimit)
+                            break;
                         if (visited[j])
                             continue;
-                        if (minLat[cur] <= maxLat[j] + degEps && minLat[j] <= maxLat[cur] + degEps &&
-                            minLon[cur] <= maxLon[j] + degEps && minLon[j] <= maxLon[cur] + degEps)
+                        if (minLat[cur] <= maxLat[j] + BboxDegEps &&
+                            minLon[cur] <= maxLon[j] + BboxDegEps && minLon[j] <= maxLon[cur] + BboxDegEps)
                         {
                             visited[j] = true;
                             queue.Enqueue(j);

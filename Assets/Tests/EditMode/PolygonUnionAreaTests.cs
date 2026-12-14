@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Diagnostics;
 using BabinikuGPS.Core;
 using NUnit.Framework;
 
@@ -187,6 +188,96 @@ namespace BabinikuGPS.Tests.EditMode
                 for (int y = 0; y < 4; y++)
                     tiles.Add(Rect(x + 0.0, y + 0.0, x + 2.0, y + 2.0));
             Assert.AreEqual(25.0, PolygonUnionArea.Compute(tiles), 1e-9);
+        }
+
+        [Test]
+        public void NarrowTriangle_WithLargeComponentExtent_PreservesArea()
+        {
+            // Distant square forces large maxCoordAbs (1e6), while narrow triangle has width 1.5e-5 and area 7.5e-5.
+            double[] farSquare = Rect(1_000_000.0, 0.0, 1_000_002.0, 2.0);
+            double[] narrowTri = { 0.0, 0.0, 1.5e-5, 0.0, 0.0, 10.0 };
+            Assert.AreEqual(4.0 + 7.5e-5, Union(farSquare, narrowTri), 1e-9);
+        }
+
+        [Test]
+        public void NearParallelCrossing_WithLargeComponentExtent_ComputesExactUnion()
+        {
+            // Distant square forces large maxCoordAbs (1e6), while two thin triangles cross at (0.5, 0.001)
+            // with |denom| = 0.004 < 1e-14 * (1e6)^2.
+            double[] farSquare = Rect(1_000_000.0, 0.0, 1_000_001.0, 1.0);
+            double[] triA = { 0.0, 0.0, 1.0, 0.002, 0.0, 0.002 }; // area 0.001
+            double[] triB = { 0.0, 0.002, 1.0, 0.0, 0.0, 0.0 };   // area 0.001, intersection area 0.0005
+            Assert.AreEqual(1.0 + 0.0015, Union(farSquare, triA, triB), 1e-9);
+        }
+
+        [Test]
+        public void DuplicateConsecutiveVerticesAndCollinearMidPoints_HandledCleanly()
+        {
+            double[] rectWithDupesAndCollinear =
+            {
+                0, 0,
+                0, 0,       // duplicate vertex
+                1, 0,       // collinear midpoint on bottom edge
+                2, 0,
+                2, 2,
+                2, 2,       // duplicate vertex
+                1, 2,       // collinear midpoint on top edge
+                0, 2
+            };
+            Assert.AreEqual(4.0, Union(rectWithDupesAndCollinear), Tol);
+            Assert.AreEqual(7.0, Union(rectWithDupesAndCollinear, Rect(1, 1, 3, 3)), Tol);
+        }
+
+        [Test]
+        public void SelfIntersectingBowTie_ZeroSignedArea_ReturnsZeroWithoutNaN()
+        {
+            // Symmetric bow-tie has zero signed area; contract is simple polygons only.
+            double[] bowTie = { 0, 0, 2, 2, 2, 0, 0, 2 };
+            Assert.AreEqual(0.0, PolygonUnionArea.SignedArea(bowTie), 0.0);
+            Assert.AreEqual(0.0, Union(bowTie), 0.0);
+        }
+
+        [Test]
+        public void DenseCluster_225OverlappingSquares_WithinBudget()
+        {
+            // 15x15 overlapping 2x2 tiles stepped by 1 -> union = [0,16]x[0,16] = 256
+            List<double[]> tiles = new List<double[]>(225);
+            for (int x = 0; x < 15; x++)
+                for (int y = 0; y < 15; y++)
+                    tiles.Add(Rect(x + 0.0, y + 0.0, x + 2.0, y + 2.0));
+
+            Stopwatch sw = Stopwatch.StartNew();
+            double area = PolygonUnionArea.Compute(tiles);
+            sw.Stop();
+
+            Assert.AreEqual(256.0, area, 1e-6);
+            Assert.Less(sw.ElapsedMilliseconds, 250, $"Dense 225-polygon union took {sw.ElapsedMilliseconds} ms");
+        }
+
+        [Test]
+        public void DenseCluster_200IntersectingTriangles_WithinBudget()
+        {
+            // 200 overlapping diagonal triangles in a tight cluster with many pairwise edge intersections.
+            List<double[]> tris = new List<double[]>(200);
+            for (int i = 0; i < 200; i++)
+            {
+                double ox = (i % 10) * 0.5;
+                double oy = (i / 10) * 0.25;
+                double skew = (i % 7) * 0.15;
+                tris.Add(new[]
+                {
+                    ox, oy,
+                    ox + 3.0 + skew, oy + 0.5,
+                    ox + 1.0, oy + 3.0 - skew * 0.5
+                });
+            }
+
+            Stopwatch sw = Stopwatch.StartNew();
+            double area = PolygonUnionArea.Compute(tris);
+            sw.Stop();
+
+            Assert.Greater(area, 0.0);
+            Assert.Less(sw.ElapsedMilliseconds, 250, $"Dense 200-triangle union took {sw.ElapsedMilliseconds} ms");
         }
     }
 }

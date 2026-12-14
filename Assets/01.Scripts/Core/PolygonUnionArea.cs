@@ -6,6 +6,12 @@ namespace BabinikuGPS.Core
     /// <summary>
     /// Exact pure-C# 2D polygon union area solver using vertical slab decomposition
     /// (sweep-line over vertex and edge-intersection X coordinates).
+    /// <para>
+    /// Contract: accepts <b>simple</b> 2D polygons (CCW or CW, non-self-intersecting) as flat
+    /// <c>[x0, y0, x1, y1, ...]</c> arrays. Duplicate consecutive vertices and collinear edges are
+    /// supported. Self-intersecting polygons (such as bow-ties) are outside the contract; shapes
+    /// whose signed area cancels to zero return <c>0</c>.
+    /// </para>
     /// </summary>
     public static class PolygonUnionArea
     {
@@ -16,6 +22,9 @@ namespace BabinikuGPS.Core
             public readonly double Y0;
             public readonly double X1;
             public readonly double Y1;
+            public readonly double Dx;
+            public readonly double Dy;
+            public readonly double Slope;
             public readonly double MinX;
             public readonly double MaxX;
             public readonly double MinY;
@@ -29,6 +38,9 @@ namespace BabinikuGPS.Core
                 Y0 = y0;
                 X1 = x1;
                 Y1 = y1;
+                Dx = x1 - x0;
+                Dy = y1 - y0;
+                Slope = Dy / Dx;
                 MinX = x0 < x1 ? x0 : x1;
                 MaxX = x0 > x1 ? x0 : x1;
                 MinY = y0 < y1 ? y0 : y1;
@@ -38,9 +50,7 @@ namespace BabinikuGPS.Core
 
             public double EvalY(double x)
             {
-                double dx = X1 - X0;
-                double t = (x - X0) / dx;
-                return Y0 + t * (Y1 - Y0);
+                return Y0 + (x - X0) * Slope;
             }
         }
 
@@ -89,6 +99,10 @@ namespace BabinikuGPS.Core
             return 0.5 * sum;
         }
 
+        /// <summary>
+        /// Computes the exact 2D union area of simple polygons. Null, degenerate, non-finite, or
+        /// zero-signed-area polygons are ignored without throwing.
+        /// </summary>
         public static double Compute(IReadOnlyList<double[]> polygons)
         {
             if (polygons == null || polygons.Count == 0)
@@ -159,58 +173,74 @@ namespace BabinikuGPS.Core
             if (segments.Count == 0)
                 return 0.0;
 
-            double epsX = 1e-11 * maxCoordAbs;
-            double epsBox = 1e-9 * maxCoordAbs;
-            double epsDet = 1e-14 * maxCoordAbs * maxCoordAbs;
+            // Sort segments by MinX for sweep-and-prune intersection discovery and sweep-line slab evaluation.
+            segments.Sort((a, b) => a.MinX.CompareTo(b.MinX));
 
-            // Add all segment-segment intersection X coordinates.
+            double epsBox = 1e-11 * maxCoordAbs;
+
+            // Add segment-segment intersection X coordinates using X-sorted sweep-and-prune
+            // and scale-invariant determinant tolerance (relative to segment lengths, not component extent).
             for (int i = 0; i < segments.Count; i++)
             {
                 Segment a = segments[i];
+                double aMaxXLimit = a.MaxX + epsBox;
+                double scaleA = Math.Abs(a.Dx) + Math.Abs(a.Dy);
+
                 for (int j = i + 1; j < segments.Count; j++)
                 {
                     Segment b = segments[j];
-                    if (a.MaxX + epsBox < b.MinX || b.MaxX + epsBox < a.MinX)
-                        continue;
+                    if (b.MinX > aMaxXLimit)
+                        break;
                     if (a.MaxY + epsBox < b.MinY || b.MaxY + epsBox < a.MinY)
                         continue;
 
-                    double dxA = a.X1 - a.X0;
-                    double dyA = a.Y1 - a.Y0;
-                    double dxB = b.X1 - b.X0;
-                    double dyB = b.Y1 - b.Y0;
-                    double denom = dxA * dyB - dyA * dxB;
+                    double denom = a.Dx * b.Dy - a.Dy * b.Dx;
+                    double scaleB = Math.Abs(b.Dx) + Math.Abs(b.Dy);
+                    double epsDet = 1e-12 * scaleA * scaleB;
                     if (Math.Abs(denom) <= epsDet)
                         continue;
 
                     double rx = b.X0 - a.X0;
                     double ry = b.Y0 - a.Y0;
-                    double t = (rx * dyB - ry * dxB) / denom;
-                    double u = (rx * dyA - ry * dxA) / denom;
+                    double t = (rx * b.Dy - ry * b.Dx) / denom;
+                    double u = (rx * a.Dy - ry * a.Dx) / denom;
 
                     if (t >= -1e-9 && t <= 1.0 + 1e-9 && u >= -1e-9 && u <= 1.0 + 1e-9)
                     {
                         double tClamped = Math.Max(0.0, Math.Min(1.0, t));
-                        rawXs.Add(a.X0 + tClamped * dxA);
+                        rawXs.Add(a.X0 + tClamped * a.Dx);
                     }
                 }
             }
 
             rawXs.Sort();
 
+            // Deduplicate X coordinates using local scale so ULP-level jitter is merged without
+            // collapsing narrow valid geometry near the origin when other geometry is far away.
             List<double> xs = new List<double>(rawXs.Count);
             for (int i = 0; i < rawXs.Count; i++)
             {
                 double x = rawXs[i];
-                if (xs.Count == 0 || x - xs[xs.Count - 1] > epsX)
+                if (xs.Count == 0)
+                {
                     xs.Add(x);
+                }
+                else
+                {
+                    double prevX = xs[xs.Count - 1];
+                    double localScale = Math.Max(1.0, Math.Max(Math.Abs(prevX), Math.Abs(x)));
+                    if (x - prevX > 1e-13 * localScale)
+                        xs.Add(x);
+                }
             }
 
             if (xs.Count < 2)
                 return 0.0;
 
             int[] winding = new int[polyCount];
-            List<ActiveSeg> active = new List<ActiveSeg>(segments.Count);
+            List<int> activeIndices = new List<int>(64);
+            List<ActiveSeg> active = new List<ActiveSeg>(64);
+            int segCursor = 0;
             double totalArea = 0.0;
 
             for (int k = 0; k < xs.Count - 1; k++)
@@ -218,18 +248,31 @@ namespace BabinikuGPS.Core
                 double xLeft = xs[k];
                 double xRight = xs[k + 1];
                 double width = xRight - xLeft;
-                if (width <= 2.0 * epsX)
+                double xMid = 0.5 * (xLeft + xRight);
+                if (width <= 0.0 || xMid <= xLeft || xMid >= xRight)
                     continue;
 
-                double xMid = 0.5 * (xLeft + xRight);
-                active.Clear();
-
-                for (int i = 0; i < segments.Count; i++)
+                while (segCursor < segments.Count && segments[segCursor].MinX < xMid)
                 {
-                    Segment seg = segments[i];
-                    if (seg.MinX < xMid && xMid < seg.MaxX)
-                        active.Add(new ActiveSeg(seg.PolyId, seg.DeltaWinding, seg.EvalY(xMid)));
+                    if (xMid < segments[segCursor].MaxX)
+                        activeIndices.Add(segCursor);
+                    segCursor++;
                 }
+
+                active.Clear();
+                int write = 0;
+                for (int i = 0; i < activeIndices.Count; i++)
+                {
+                    int idx = activeIndices[i];
+                    Segment seg = segments[idx];
+                    if (seg.MaxX <= xMid)
+                        continue;
+
+                    activeIndices[write++] = idx;
+                    active.Add(new ActiveSeg(seg.PolyId, seg.DeltaWinding, seg.EvalY(xMid)));
+                }
+                if (write < activeIndices.Count)
+                    activeIndices.RemoveRange(write, activeIndices.Count - write);
 
                 if (active.Count == 0)
                     continue;

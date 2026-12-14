@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Diagnostics;
 using BabinikuGPS.Core;
 using NUnit.Framework;
 
@@ -86,15 +87,7 @@ namespace BabinikuGPS.Tests.EditMode
         public void TotalArea_PartialOverlapTriangles_SubtractsOverlap()
         {
             TerritoryHistory history = new TerritoryHistory();
-            // Two identical-size triangles shifted along lon by half-width, or overlapping in a known region:
-            // A: (37.5000, 127.0000), (37.5009, 127.0000), (37.5000, 127.0010)
-            // B: (37.5000, 127.0000), (37.5009, 127.0010), (37.5000, 127.0010) -> wait: let's use two triangles forming a square [0,1]x[0,1] vs [0,1]x[0,1] with diagonal?
-            // Better: A = (0,0)-(0.001,0)-(0,0.001) and B = (0,0)-(0.001,0.001)-(0,0.001) share half of A? No, they share only an edge!
-            // Overlapping: A = (37.5000, 127.0000), (37.5010, 127.0000), (37.5000, 127.0010)
-            //              B = (37.5000, 127.0000), (37.5010, 127.0000), (37.5010, 127.0010)
-            // On the plane [0,1]x[0,1]: A is x+y<=1, B is y<=x? Wait: (0,0),(1,0),(0,1) is x+y<=1; (0,0),(1,0),(1,1) is y<=x.
-            // Their intersection is the triangle (0,0),(1,0),(0.5,0.5) which has area 1/2 of A!
-            // So union area = 1.5 * |A| (instead of 2.0 * |A|).
+            // Two triangles on [0,1]x[0,1] sharing base: x+y<=1 and y<=x; intersection is 1/2 of A, so union = 1.5 * |A|.
             Assert.IsTrue(history.Add(37.5000, 127.0000, 37.5010, 127.0000, 37.5000, 127.0010, "2026-11-24", 100));
             Assert.IsTrue(history.Add(37.5000, 127.0000, 37.5010, 127.0000, 37.5010, 127.0010, "2026-11-25", 100));
 
@@ -176,6 +169,53 @@ namespace BabinikuGPS.Tests.EditMode
             Assert.AreEqual(1, loaded.Count);
             // Area is recomputed from the corners when a record has none stored.
             Assert.Greater(loaded.Records[0].AreaSqM, 1000.0);
+        }
+
+        [Test]
+        public void Migration_DropsCorruptZeroCornerRecordEvenWithPositiveArea()
+        {
+            List<TerritoryRecord> raw = new List<TerritoryRecord>
+            {
+                new TerritoryRecord
+                {
+                    Lat1 = 0.0, Lon1 = 0.0, Lat2 = 0.0, Lon2 = 0.0, Lat3 = 0.0, Lon3 = 0.0,
+                    SettledOn = "2026-11-25", Score = 100, AreaSqM = 5000.0
+                }
+            };
+
+            TerritoryHistory loaded = TerritoryHistory.FromSaveData(raw);
+            Assert.AreEqual(0, loaded.Count);
+            Assert.AreEqual(0.0, loaded.TotalAreaSqM, 0.0);
+        }
+
+        [Test]
+        public void TotalArea_DenseCluster300Triangles_WithinBudgetAndCached()
+        {
+            TerritoryHistory history = new TerritoryHistory();
+            for (int i = 0; i < 300; i++)
+            {
+                double dLat = (i % 15) * 0.0002;
+                double dLon = (i / 15) * 0.0002;
+                Assert.IsTrue(history.Add(
+                    37.5000 + dLat, 127.0000 + dLon,
+                    37.5009 + dLat, 127.0000 + dLon,
+                    37.5000 + dLat, 127.0011 + dLon,
+                    "2026-12-14", 100));
+            }
+
+            Stopwatch sw = Stopwatch.StartNew();
+            double total = history.TotalAreaSqM;
+            sw.Stop();
+
+            Assert.Greater(total, 0.0);
+            Assert.Less(sw.ElapsedMilliseconds, 300, $"300-triangle cluster union took {sw.ElapsedMilliseconds} ms");
+
+            Stopwatch swCached = Stopwatch.StartNew();
+            double cached = history.TotalAreaSqM;
+            swCached.Stop();
+
+            Assert.AreEqual(total, cached, 0.0);
+            Assert.Less(swCached.ElapsedMilliseconds, 5);
         }
 
         [Test]

@@ -289,15 +289,42 @@ namespace Mapbox.Examples
                 }
             }
 
-            _locationDatas = locationdatas ?? new();
-            _locations = new();
+            _locationDatas = new List<POICharacterData>();
+            _locations = new List<Vector2d>();
             _spawnedObjects = new();
             _sliverWarningAcknowledged = false;
+
+            if (locationdatas != null)
+            {
+                foreach (POICharacterData locationData in locationdatas)
+                {
+                    if (locationData == null || string.IsNullOrWhiteSpace(locationData.locationString))
+                        continue;
+
+                    Vector2d location;
+                    try
+                    {
+                        location = Conversions.StringToLatLon(locationData.locationString);
+                    }
+                    catch (Exception)
+                    {
+                        continue;
+                    }
+
+                    if (double.IsNaN(location.x) || double.IsNaN(location.y)
+                        || double.IsInfinity(location.x) || double.IsInfinity(location.y)
+                        || location.x < -90d || location.x > 90d
+                        || location.y < -180d || location.y > 180d)
+                        continue;
+
+                    _locationDatas.Add(locationData);
+                    _locations.Add(location);
+                }
+            }
 
             for (int i = 0; i < _locationDatas.Count; i++)
             {
                 POICharacterData locationData = _locationDatas[i];
-                _locations.Add(Conversions.StringToLatLon(locationData.locationString));
 
                 GameObject instance = Instantiate(_markerPrefab, _poiHolderObject.transform);
                 CharPrefabScript charPrefabScript = instance.GetComponent<CharPrefabScript>();

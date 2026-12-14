@@ -11,6 +11,9 @@ namespace BabinikuGPS.Tests.EditMode
         private GameObject _gameObject;
         private Component _manager;
         private Type _managerType;
+        private GameObject _mapGameObject;
+        private Component _mapManager;
+        private Type _mapManagerType;
 
         [SetUp]
         public void SetUp()
@@ -25,7 +28,10 @@ namespace BabinikuGPS.Tests.EditMode
         {
             if (_gameObject != null)
                 UnityEngine.Object.DestroyImmediate(_gameObject);
+            if (_mapGameObject != null)
+                UnityEngine.Object.DestroyImmediate(_mapGameObject);
             _managerType.GetField("Instance").SetValue(null, null);
+            _mapManagerType?.GetField("Instance").SetValue(null, null);
         }
 
         [Test]
@@ -40,6 +46,28 @@ namespace BabinikuGPS.Tests.EditMode
 
             Assert.AreEqual(1234L, _managerType.GetField("_currentScore", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(_manager));
             Assert.AreEqual(1, notifications);
+        }
+
+        [Test]
+        public void SetLocations_DropsNullAndMalformedSaveEntries()
+        {
+            _mapManagerType = RuntimeType("Mapbox.Examples.MapPOIManager");
+            _mapGameObject = new GameObject("MapPOIManagerHardeningTests");
+            _mapGameObject.SetActive(false);
+            _mapManager = _mapGameObject.AddComponent(_mapManagerType);
+
+            Type poiDataType = RuntimeType("Mapbox.Examples.POICharacterData");
+            Type listType = typeof(System.Collections.Generic.List<>).MakeGenericType(poiDataType);
+            var entries = (System.Collections.IList)Activator.CreateInstance(listType);
+            entries.Add(null);
+            object malformedEntry = Activator.CreateInstance(poiDataType);
+            poiDataType.GetField("locationString").SetValue(malformedEntry, "not-a-coordinate");
+            entries.Add(malformedEntry);
+
+            _mapManagerType.GetMethod("SetLocations").Invoke(_mapManager, new object[] { entries });
+
+            Assert.AreEqual(0, _mapManagerType.GetProperty("PinCount").GetValue(_mapManager));
+            Assert.AreEqual(0, ((System.Collections.ICollection)_mapManagerType.GetProperty("PinDatas").GetValue(_mapManager)).Count);
         }
 
         private static Type RuntimeType(string typeName)

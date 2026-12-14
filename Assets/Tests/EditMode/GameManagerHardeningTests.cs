@@ -70,6 +70,15 @@ namespace BabinikuGPS.Tests.EditMode
             Assert.AreEqual(0, ((System.Collections.ICollection)_mapManagerType.GetProperty("PinDatas").GetValue(_mapManager)).Count);
         }
 
+        [Test]
+        public void ReadOnlyNewerSave_SkipsGuidedPullAndAllowsLeavingGacha()
+        {
+            _managerType.GetMethod("BlockSaveWrites").Invoke(_manager, null);
+
+            Assert.IsFalse((bool)_managerType.GetProperty("ShouldAutoStartFreeGuidedPull").GetValue(_manager));
+            Assert.IsTrue((bool)_managerType.GetProperty("CanLeaveGacha").GetValue(_manager));
+        }
+
         private static Type RuntimeType(string typeName)
         {
             Type type = Type.GetType(typeName + ", Assembly-CSharp");

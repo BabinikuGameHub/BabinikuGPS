@@ -68,7 +68,7 @@ public class BottomMenuScript : MonoBehaviour
     //지도 화면으로 전환
     public void OnMapButtonClick()
     {
-        if (GameManager.Instance != null && !GameManager.Instance.FreeGuidedPullUsed)
+        if (GameManager.Instance != null && !GameManager.Instance.CanLeaveGacha)
             return;
         if (CurrentPanel == CurrentPanel.MAP)
             return;
@@ -96,7 +96,7 @@ public class BottomMenuScript : MonoBehaviour
     //카페 화면으로 전환
     public void OnCafeButtonClick()
     {
-        if (GameManager.Instance != null && !GameManager.Instance.FreeGuidedPullUsed)
+        if (GameManager.Instance != null && !GameManager.Instance.CanLeaveGacha)
             return;
         if (CurrentPanel == CurrentPanel.CAFE)
             return;

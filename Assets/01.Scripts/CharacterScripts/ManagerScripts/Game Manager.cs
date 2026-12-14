@@ -135,7 +135,7 @@ public class GameManager : MonoBehaviour
         InvokeRepeating("CheckResetTime", 0f, 60f);
         if (_freeGuidedPullUsed)
             TutorialOverlayScript.ShowIfNeeded();
-        else
+        else if (ShouldAutoStartFreeGuidedPull)
             StartCoroutine(BeginFreeGuidedPull());
     }
 
@@ -586,6 +586,8 @@ public class GameManager : MonoBehaviour
     // 최신 버전 세이브를 불러온 세션에서는 디스크를 덮어쓰지 않는다
     private bool _saveWriteBlocked;
     public bool IsSaveWriteBlocked => _saveWriteBlocked;
+    public bool ShouldAutoStartFreeGuidedPull => !_freeGuidedPullUsed && !_saveWriteBlocked;
+    public bool CanLeaveGacha => _freeGuidedPullUsed || _saveWriteBlocked;
 
     public void BlockSaveWrites()
     {

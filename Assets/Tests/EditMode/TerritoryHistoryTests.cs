@@ -58,7 +58,7 @@ namespace BabinikuGPS.Tests.EditMode
         }
 
         [Test]
-        public void TotalArea_IsSumOfRecordAreas()
+        public void TotalArea_IdenticalOverlappingTriangles_CountOnce()
         {
             TerritoryHistory history = new TerritoryHistory();
             Assert.AreEqual(0.0, history.TotalAreaSqM, 1e-9);
@@ -67,8 +67,54 @@ namespace BabinikuGPS.Tests.EditMode
             AddSeoulTriangle(history, "2026-11-24");
             AddSeoulTriangle(history, "2026-11-25");
             double single = history.Records[0].AreaSqM;
-            Assert.AreEqual(single * 2.0, history.TotalAreaSqM, 1e-6);
+            Assert.AreEqual(single, history.TotalAreaSqM, single * 1e-3);
             Assert.AreEqual(history.TotalAreaSqM / 1_000_000.0, history.TotalAreaKm2, 1e-12);
+        }
+
+        [Test]
+        public void TotalArea_DisjointTriangles_SumsAreas()
+        {
+            TerritoryHistory history = new TerritoryHistory();
+            AddSeoulTriangle(history, "2026-11-24", 4000);
+            history.Add(35.1000, 129.0000, 35.1100, 129.0000, 35.1000, 129.0150, "2026-11-25", 9000);
+
+            double expectedSum = history.Records[0].AreaSqM + history.Records[1].AreaSqM;
+            Assert.AreEqual(expectedSum, history.TotalAreaSqM, 1e-6);
+        }
+
+        [Test]
+        public void TotalArea_PartialOverlapTriangles_SubtractsOverlap()
+        {
+            TerritoryHistory history = new TerritoryHistory();
+            // Two identical-size triangles shifted along lon by half-width, or overlapping in a known region:
+            // A: (37.5000, 127.0000), (37.5009, 127.0000), (37.5000, 127.0010)
+            // B: (37.5000, 127.0000), (37.5009, 127.0010), (37.5000, 127.0010) -> wait: let's use two triangles forming a square [0,1]x[0,1] vs [0,1]x[0,1] with diagonal?
+            // Better: A = (0,0)-(0.001,0)-(0,0.001) and B = (0,0)-(0.001,0.001)-(0,0.001) share half of A? No, they share only an edge!
+            // Overlapping: A = (37.5000, 127.0000), (37.5010, 127.0000), (37.5000, 127.0010)
+            //              B = (37.5000, 127.0000), (37.5010, 127.0000), (37.5010, 127.0010)
+            // On the plane [0,1]x[0,1]: A is x+y<=1, B is y<=x? Wait: (0,0),(1,0),(0,1) is x+y<=1; (0,0),(1,0),(1,1) is y<=x.
+            // Their intersection is the triangle (0,0),(1,0),(0.5,0.5) which has area 1/2 of A!
+            // So union area = 1.5 * |A| (instead of 2.0 * |A|).
+            Assert.IsTrue(history.Add(37.5000, 127.0000, 37.5010, 127.0000, 37.5000, 127.0010, "2026-11-24", 100));
+            Assert.IsTrue(history.Add(37.5000, 127.0000, 37.5010, 127.0000, 37.5010, 127.0010, "2026-11-25", 100));
+
+            double areaA = history.Records[0].AreaSqM;
+            double areaB = history.Records[1].AreaSqM;
+            double naiveSum = areaA + areaB;
+            Assert.Less(history.TotalAreaSqM, naiveSum * 0.85);
+            Assert.Greater(history.TotalAreaSqM, areaA * 1.35);
+            Assert.AreEqual(areaA * 1.5, history.TotalAreaSqM, areaA * 0.02);
+        }
+
+        [Test]
+        public void TotalArea_NestedTriangle_CountsOuterOnly()
+        {
+            TerritoryHistory history = new TerritoryHistory();
+            Assert.IsTrue(history.Add(37.5000, 127.0000, 37.5020, 127.0000, 37.5000, 127.0020, "2026-11-24", 100));
+            Assert.IsTrue(history.Add(37.5002, 127.0002, 37.5010, 127.0002, 37.5002, 127.0010, "2026-11-25", 100));
+
+            double outerArea = history.Records[0].AreaSqM;
+            Assert.AreEqual(outerArea, history.TotalAreaSqM, outerArea * 1e-3);
         }
 
         [Test]

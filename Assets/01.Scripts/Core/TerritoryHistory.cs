@@ -36,19 +36,23 @@ namespace BabinikuGPS.Core
         private const double MinAreaSqM = 1.0;
 
         private readonly List<TerritoryRecord> _records = new List<TerritoryRecord>();
+        private bool _totalAreaDirty = true;
+        private double _cachedTotalAreaSqM;
 
         public IReadOnlyList<TerritoryRecord> Records => _records;
         public int Count => _records.Count;
 
-        /// <summary>Sum of record areas. Overlaps are counted once per settlement (not a union).</summary>
+        /// <summary>Overlap-free union area (m^2) of all settled territories.</summary>
         public double TotalAreaSqM
         {
             get
             {
-                double total = 0.0;
-                for (int i = 0; i < _records.Count; i++)
-                    total += _records[i].AreaSqM;
-                return total;
+                if (_totalAreaDirty)
+                {
+                    _cachedTotalAreaSqM = ComputeUnionAreaSqM();
+                    _totalAreaDirty = false;
+                }
+                return _cachedTotalAreaSqM;
             }
         }
 
@@ -82,6 +86,7 @@ namespace BabinikuGPS.Core
                 Score = Math.Max(0L, score),
                 AreaSqM = area
             });
+            _totalAreaDirty = true;
             return true;
         }
 
@@ -122,6 +127,7 @@ namespace BabinikuGPS.Core
                 history._records.Add(copy);
             }
 
+            history._totalAreaDirty = true;
             return history;
         }
 
@@ -194,6 +200,102 @@ namespace BabinikuGPS.Core
             }
 
             return result;
+        }
+
+        private double ComputeUnionAreaSqM()
+        {
+            int n = _records.Count;
+            if (n == 0)
+                return 0.0;
+            if (n == 1)
+                return _records[0].AreaSqM;
+
+            double[] minLat = new double[n];
+            double[] maxLat = new double[n];
+            double[] minLon = new double[n];
+            double[] maxLon = new double[n];
+
+            for (int i = 0; i < n; i++)
+            {
+                TerritoryRecord r = _records[i];
+                minLat[i] = Math.Min(r.Lat1, Math.Min(r.Lat2, r.Lat3));
+                maxLat[i] = Math.Max(r.Lat1, Math.Max(r.Lat2, r.Lat3));
+                minLon[i] = Math.Min(r.Lon1, Math.Min(r.Lon2, r.Lon3));
+                maxLon[i] = Math.Max(r.Lon1, Math.Max(r.Lon2, r.Lon3));
+            }
+
+            const double degEps = 1e-9;
+            const double degToRad = Math.PI / 180.0;
+            const double metersPerDegLat = GeoTriangleMath.EarthRadiusMeters * degToRad;
+
+            bool[] visited = new bool[n];
+            List<int> component = new List<int>();
+            Queue<int> queue = new Queue<int>();
+            double total = 0.0;
+
+            for (int i = 0; i < n; i++)
+            {
+                if (visited[i])
+                    continue;
+
+                visited[i] = true;
+                component.Clear();
+                queue.Enqueue(i);
+
+                while (queue.Count > 0)
+                {
+                    int cur = queue.Dequeue();
+                    component.Add(cur);
+
+                    for (int j = 0; j < n; j++)
+                    {
+                        if (visited[j])
+                            continue;
+                        if (minLat[cur] <= maxLat[j] + degEps && minLat[j] <= maxLat[cur] + degEps &&
+                            minLon[cur] <= maxLon[j] + degEps && minLon[j] <= maxLon[cur] + degEps)
+                        {
+                            visited[j] = true;
+                            queue.Enqueue(j);
+                        }
+                    }
+                }
+
+                if (component.Count == 1)
+                {
+                    total += _records[component[0]].AreaSqM;
+                    continue;
+                }
+
+                double sumLat = 0.0;
+                double sumLon = 0.0;
+                for (int c = 0; c < component.Count; c++)
+                {
+                    TerritoryRecord r = _records[component[c]];
+                    sumLat += r.Lat1 + r.Lat2 + r.Lat3;
+                    sumLon += r.Lon1 + r.Lon2 + r.Lon3;
+                }
+
+                double invVerts = 1.0 / (component.Count * 3.0);
+                double refLat = sumLat * invVerts;
+                double refLon = sumLon * invVerts;
+                double metersPerDegLon = metersPerDegLat * Math.Cos(refLat * degToRad);
+
+                List<double[]> polys = new List<double[]>(component.Count);
+                for (int c = 0; c < component.Count; c++)
+                {
+                    TerritoryRecord r = _records[component[c]];
+                    polys.Add(new[]
+                    {
+                        (r.Lon1 - refLon) * metersPerDegLon, (r.Lat1 - refLat) * metersPerDegLat,
+                        (r.Lon2 - refLon) * metersPerDegLon, (r.Lat2 - refLat) * metersPerDegLat,
+                        (r.Lon3 - refLon) * metersPerDegLon, (r.Lat3 - refLat) * metersPerDegLat
+                    });
+                }
+
+                total += PolygonUnionArea.Compute(polys);
+            }
+
+            return total;
         }
 
         private static bool IsValidCorner(double lat, double lon)

@@ -302,6 +302,7 @@ public class GameManager : MonoBehaviour
     public void SetPoints(long points)
     {
         _currentScore = Math.Max(0L, points);
+        ScoreUpdate?.Invoke();
     }
 
     // 키 = CharacterSO.uniqueID. 세이브에 없는 캐릭터는 0개, 세이브에만 있는(삭제된) 캐릭터는 무시

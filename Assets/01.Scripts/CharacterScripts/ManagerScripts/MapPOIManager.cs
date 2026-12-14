@@ -492,13 +492,18 @@ namespace Mapbox.Examples
 
         public bool TryGetDepthPreview(out DailyDepthSettlementSummary summary)
         {
+            return TryGetDepthPreview(out summary, includeTodayAsSettled: !HasResolvedToday);
+        }
+
+        public bool TryGetDepthPreview(out DailyDepthSettlementSummary summary, bool includeTodayAsSettled)
+        {
             if (!TryGetTriangleMetrics(out TriangleMetrics metrics))
             {
                 summary = default;
                 return false;
             }
 
-            summary = EvaluateDepthForCurrentPins(metrics, includeTodayAsSettled: !HasResolvedToday);
+            summary = EvaluateDepthForCurrentPins(metrics, includeTodayAsSettled);
             return true;
         }
 

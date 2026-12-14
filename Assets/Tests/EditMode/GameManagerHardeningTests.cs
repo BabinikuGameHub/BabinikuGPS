@@ -116,6 +116,46 @@ namespace BabinikuGPS.Tests.EditMode
             Assert.AreEqual(0, roster[_character]);
         }
 
+        [Test]
+        public void DepthPreview_CanIncludeCurrentGameDayAfterSettlement()
+        {
+            _mapManagerType = RuntimeType("Mapbox.Examples.MapPOIManager");
+            _mapGameObject = new GameObject("MapPOIDepthPreviewHardeningTests");
+            _mapGameObject.SetActive(false);
+            _mapManager = _mapGameObject.AddComponent(_mapManagerType);
+
+            Type vectorType = RuntimeType("Mapbox.Utils.Vector2d");
+            Type vectorListType = typeof(System.Collections.Generic.List<>).MakeGenericType(vectorType);
+            var locations = (System.Collections.IList)Activator.CreateInstance(vectorListType);
+            locations.Add(Activator.CreateInstance(vectorType, new object[] { 37.0, 127.0 }));
+            locations.Add(Activator.CreateInstance(vectorType, new object[] { 37.001, 127.0 }));
+            locations.Add(Activator.CreateInstance(vectorType, new object[] { 37.0, 127.001 }));
+            _mapManagerType.GetField("_locations", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(_mapManager, locations);
+
+            Type poiDataType = RuntimeType("Mapbox.Examples.POICharacterData");
+            Type poiListType = typeof(System.Collections.Generic.List<>).MakeGenericType(poiDataType);
+            var poiData = (System.Collections.IList)Activator.CreateInstance(poiListType);
+            for (int i = 0; i < 3; i++)
+                poiData.Add(Activator.CreateInstance(poiDataType));
+            _mapManagerType.GetField("_locationDatas", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(_mapManager, poiData);
+
+            MethodInfo previewMethod = Array.Find(_mapManagerType.GetMethods(), method =>
+                method.Name == "TryGetDepthPreview" && method.GetParameters().Length == 2
+                && method.GetParameters()[1].ParameterType == typeof(bool));
+            object[] withoutTodayArgs = { null, false };
+            object[] withTodayArgs = { null, true };
+            Assert.IsTrue((bool)previewMethod.Invoke(_mapManager, withoutTodayArgs));
+            Assert.IsTrue((bool)previewMethod.Invoke(_mapManager, withTodayArgs));
+
+            object withoutToday = withoutTodayArgs[0];
+            object withToday = withTodayArgs[0];
+            object withoutTodayStreak = withoutToday.GetType().GetField("WeeklyStreak").GetValue(withoutToday);
+            object withTodayStreak = withToday.GetType().GetField("WeeklyStreak").GetValue(withToday);
+            int daysWithoutToday = (int)withoutTodayStreak.GetType().GetField("SettledDaysThisWeek").GetValue(withoutTodayStreak);
+            int daysWithToday = (int)withTodayStreak.GetType().GetField("SettledDaysThisWeek").GetValue(withTodayStreak);
+            Assert.AreEqual(daysWithoutToday + 1, daysWithToday);
+        }
+
         private static Type RuntimeType(string typeName)
         {
             Type type = Type.GetType(typeName + ", Assembly-CSharp");

@@ -446,7 +446,8 @@ public class MapHudController : MonoBehaviour
             }
             else if (_poiManager.TryGetScorePreview(out TriangleMetrics settledMetrics, out PinScoreBreakdown settledBreakdown))
             {
-                bool hasDepth = _poiManager.TryGetDepthPreview(out DailyDepthSettlementSummary settledDepth);
+                bool hasDepth = _poiManager.TryGetDepthPreview(
+                    out DailyDepthSettlementSummary settledDepth, includeTodayAsSettled: true);
                 string depthTag = hasDepth ? BuildDepthBonusTag(settledDepth) : string.Empty;
                 int completedDays = GameManager.Instance != null
                     ? EconomyCurve.GetEffectiveCompletedResetDays(GameManager.Instance.CreationResetDay, DateTime.Now, EconomyConfig.Default)
@@ -454,7 +455,7 @@ public class MapHudController : MonoBehaviour
                 long settledTotal = CalculatePreviewSettlementForDays(
                     settledBreakdown.TotalScore, hasDepth ? settledDepth.TotalBonusPoints : 0, completedDays, EconomyConfig.Default);
                 string boostTag = EconomyCurve.IsFirstWeekBoostActive(completedDays, EconomyConfig.Default)
-                    ? " · 첫 주 ×2" : string.Empty;
+                    ? $" · 첫 주 ×{EconomyConfig.Default.firstWeekMultiplier:0.##}" : string.Empty;
                 _previewDetailText.text =
                     $"오늘 삼각형 {settledMetrics.AreaSqM:N0}m2 · 획득 {settledTotal:N0}점{boostTag}{depthTag}";
                 _previewDetailText.gameObject.SetActive(true);
@@ -525,7 +526,7 @@ public class MapHudController : MonoBehaviour
             long previewSettlement = CalculatePreviewSettlementForDays(
                 breakdown.TotalScore, depth.TotalBonusPoints, completedDays, EconomyConfig.Default);
             string boostTag = EconomyCurve.IsFirstWeekBoostActive(completedDays, EconomyConfig.Default)
-                ? " · 첫 주 ×2" : string.Empty;
+                ? $" · 첫 주 ×{EconomyConfig.Default.firstWeekMultiplier:0.##}" : string.Empty;
             _previewTitleText.text = $"예상 점수 {previewSettlement:N0}점{boostTag}";
             _previewDetailText.gameObject.SetActive(true);
 

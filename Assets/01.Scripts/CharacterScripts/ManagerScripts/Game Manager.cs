@@ -316,7 +316,7 @@ public class GameManager : MonoBehaviour
             if (characters != null)
                 characters.TryGetValue(characterSO.uniqueID, out count);
 
-            newDict[characterSO] = count;
+            newDict[characterSO] = Math.Max(0, count);
         }
 
         _currentCharacters = newDict;

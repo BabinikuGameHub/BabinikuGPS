@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Reflection;
 using NUnit.Framework;
 using UnityEngine;
@@ -14,6 +15,9 @@ namespace BabinikuGPS.Tests.EditMode
         private GameObject _mapGameObject;
         private Component _mapManager;
         private Type _mapManagerType;
+        private GameObject _gachaGameObject;
+        private UnityEngine.Object _character;
+        private Type _gachaManagerType;
 
         [SetUp]
         public void SetUp()
@@ -30,8 +34,13 @@ namespace BabinikuGPS.Tests.EditMode
                 UnityEngine.Object.DestroyImmediate(_gameObject);
             if (_mapGameObject != null)
                 UnityEngine.Object.DestroyImmediate(_mapGameObject);
+            if (_gachaGameObject != null)
+                UnityEngine.Object.DestroyImmediate(_gachaGameObject);
+            if (_character != null)
+                UnityEngine.Object.DestroyImmediate(_character);
             _managerType.GetField("Instance").SetValue(null, null);
             _mapManagerType?.GetField("Instance").SetValue(null, null);
+            _gachaManagerType?.GetField("Instance").SetValue(null, null);
         }
 
         [Test]
@@ -77,6 +86,34 @@ namespace BabinikuGPS.Tests.EditMode
 
             Assert.IsFalse((bool)_managerType.GetProperty("ShouldAutoStartFreeGuidedPull").GetValue(_manager));
             Assert.IsTrue((bool)_managerType.GetProperty("CanLeaveGacha").GetValue(_manager));
+        }
+
+        [Test]
+        public void SetCharacters_ClampsNegativeCountsFromSave()
+        {
+            _gachaManagerType = RuntimeType("GachaManager");
+            _gachaGameObject = new GameObject("GachaManagerHardeningTests");
+            _gachaGameObject.SetActive(false);
+            Component gachaManager = _gachaGameObject.AddComponent(_gachaManagerType);
+            _gachaManagerType.GetField("Instance").SetValue(null, gachaManager);
+
+            Type characterType = RuntimeType("CharacterSO");
+            _character = ScriptableObject.CreateInstance(characterType);
+            const string characterId = "hardening-test-character";
+            characterType.GetField("uniqueID").SetValue(_character, characterId);
+            characterType.GetField("CharacterName").SetValue(_character, "Hardening Test Character");
+            Type characterListType = typeof(System.Collections.Generic.List<>).MakeGenericType(characterType);
+            var characters = (System.Collections.IList)Activator.CreateInstance(characterListType);
+            characters.Add(_character);
+            _gachaManagerType.GetField("AllCharacterList", BindingFlags.Instance | BindingFlags.NonPublic)
+                .SetValue(gachaManager, characters);
+
+            _managerType.GetMethod("SetCharacters").Invoke(_manager,
+                new object[] { new System.Collections.Generic.Dictionary<string, int> { [characterId] = -4 } });
+
+            IDictionary roster = (IDictionary)_managerType
+                .GetField("_currentCharacters", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(_manager);
+            Assert.AreEqual(0, roster[_character]);
         }
 
         private static Type RuntimeType(string typeName)

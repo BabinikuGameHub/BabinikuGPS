@@ -26,6 +26,8 @@ public class CafeHudController : MonoBehaviour
     private TextMeshProUGUI _muteButtonLabel;
     private Button _notifMuteButton;
     private TextMeshProUGUI _notifMuteButtonLabel;
+    private Button _telemetryButton;
+    private TextMeshProUGUI _telemetryButtonLabel;
 
     private float _nextRefreshTime;
 
@@ -52,6 +54,7 @@ public class CafeHudController : MonoBehaviour
         RefreshTipJar();
         RefreshMuteButton();
         RefreshNotifMuteButton();
+        RefreshTelemetryButton();
     }
 
     private void Awake()
@@ -67,6 +70,7 @@ public class CafeHudController : MonoBehaviour
         RefreshTipJar();
         RefreshMuteButton();
         RefreshNotifMuteButton();
+        RefreshTelemetryButton();
     }
 
     private void OnDisable()
@@ -243,6 +247,23 @@ public class CafeHudController : MonoBehaviour
         LayoutElement notifLe = _notifMuteButton.gameObject.AddComponent<LayoutElement>();
         notifLe.minWidth = 115f;
         notifLe.preferredWidth = 124f;
+
+        // Mapbox telemetry opt-out (on by default)
+        _telemetryButton = UiStyleHelper.CreateButton(
+            "TelemetryToggleButton",
+            _tipCardGo.transform,
+            TelemetryPreferenceLogic.Label(true),
+            new Color(0.18f, 0.25f, 0.36f, 0.92f),
+            Color.white,
+            17f,
+            OnTelemetryClicked,
+            out _telemetryButtonLabel);
+        _telemetryButtonLabel.enableAutoSizing = true;
+        _telemetryButtonLabel.fontSizeMin = 11f;
+        _telemetryButtonLabel.fontSizeMax = 18f;
+        LayoutElement telemetryLe = _telemetryButton.gameObject.AddComponent<LayoutElement>();
+        telemetryLe.minWidth = 115f;
+        telemetryLe.preferredWidth = 140f;
     }
 
     public void RefreshTipJar()
@@ -308,6 +329,21 @@ public class CafeHudController : MonoBehaviour
 
         bool muted = LocalNotificationManager.Instance != null && LocalNotificationManager.Instance.IsMuted;
         _notifMuteButtonLabel.text = muted ? "알림 OFF" : "알림 ON";
+    }
+
+    public void RefreshTelemetryButton()
+    {
+        if (_telemetryButtonLabel == null)
+            return;
+
+        _telemetryButtonLabel.text = TelemetryPreferenceLogic.Label(MapboxTelemetryPreference.IsEnabled);
+    }
+
+    private void OnTelemetryClicked()
+    {
+        MapboxTelemetryPreference.SetEnabled(!MapboxTelemetryPreference.IsEnabled);
+        RefreshTelemetryButton();
+        AudioManager.Instance?.PlaySoftTap();
     }
 
     private void OnMuteChanged(bool _)

@@ -7,6 +7,7 @@ using UnityEngine;
 public static class BuildTools
 {
     private const string DefaultApkPath = "Builds/BabinikuGPS-dev64.apk";
+    private const string ConsentScenePath = "Assets/00.Scenes/ConsentScene.unity";
     private const string MainScenePath = "Assets/00.Scenes/MainScene.unity";
 
     [MenuItem("BabinikuGPS/Build/Android Dev APK (ARM64)")]
@@ -74,7 +75,7 @@ public static class BuildTools
 
             BuildPlayerOptions options = new BuildPlayerOptions
             {
-                scenes = new[] { MainScenePath },
+                scenes = new[] { ConsentScenePath, MainScenePath }, // consent first: location/telemetry start only after acceptance
                 locationPathName = outputPath,
                 target = BuildTarget.Android,
                 targetGroup = BuildTargetGroup.Android,

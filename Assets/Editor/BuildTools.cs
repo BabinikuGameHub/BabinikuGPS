@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using UnityEditor;
+using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
 using UnityEngine;
 
@@ -9,6 +10,7 @@ public static class BuildTools
     private const string DefaultApkPath = "Builds/BabinikuGPS-dev64.apk";
     private const string ConsentScenePath = "Assets/00.Scenes/ConsentScene.unity";
     private const string MainScenePath = "Assets/00.Scenes/MainScene.unity";
+    private const int RequiredTargetSdk = 36; // Google Play target API requirement
 
     [MenuItem("BabinikuGPS/Build/Android Dev APK (ARM64)")]
     public static void BuildAndroidDevApk()
@@ -60,7 +62,7 @@ public static class BuildTools
     private static bool Build(string outputPath, out string error)
     {
         error = null;
-        ScriptingImplementation previousBackend = PlayerSettings.GetScriptingBackend(BuildTargetGroup.Android);
+        ScriptingImplementation previousBackend = PlayerSettings.GetScriptingBackend(NamedBuildTarget.Android);
         AndroidArchitecture previousArchitectures = PlayerSettings.Android.targetArchitectures;
 
         try
@@ -70,8 +72,14 @@ public static class BuildTools
             if (!string.IsNullOrEmpty(directory))
                 Directory.CreateDirectory(directory);
 
-            PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
+            PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64; // every supported phone (incl. Fold 7) is 64-bit
+            PlayerSettings.Android.targetSdkVersion = (AndroidSdkVersions)RequiredTargetSdk;
+            if ((int)PlayerSettings.Android.targetSdkVersion < RequiredTargetSdk)
+            {
+                error = $"Target API {(int)PlayerSettings.Android.targetSdkVersion} is below the required {RequiredTargetSdk}.";
+                return false;
+            }
 
             BuildPlayerOptions options = new BuildPlayerOptions
             {
@@ -102,7 +110,7 @@ public static class BuildTools
         }
         finally
         {
-            PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, previousBackend);
+            PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, previousBackend);
             PlayerSettings.Android.targetArchitectures = previousArchitectures;
             AssetDatabase.SaveAssets();
         }

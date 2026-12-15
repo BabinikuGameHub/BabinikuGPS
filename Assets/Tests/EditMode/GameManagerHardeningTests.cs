@@ -17,6 +17,9 @@ namespace BabinikuGPS.Tests.EditMode
         private Type _mapManagerType;
         private GameObject _gachaGameObject;
         private UnityEngine.Object _character;
+        private GameObject _markerPrefab;
+        private GameObject _poiHolder;
+        private readonly System.Collections.Generic.List<GameObject> _extraObjects = new System.Collections.Generic.List<GameObject>();
         private Type _gachaManagerType;
 
         [SetUp]
@@ -36,6 +39,13 @@ namespace BabinikuGPS.Tests.EditMode
                 UnityEngine.Object.DestroyImmediate(_mapGameObject);
             if (_gachaGameObject != null)
                 UnityEngine.Object.DestroyImmediate(_gachaGameObject);
+            foreach (GameObject extra in _extraObjects)
+                if (extra != null)
+                    UnityEngine.Object.DestroyImmediate(extra);
+            if (_markerPrefab != null)
+                UnityEngine.Object.DestroyImmediate(_markerPrefab);
+            if (_poiHolder != null)
+                UnityEngine.Object.DestroyImmediate(_poiHolder);
             if (_character != null)
                 UnityEngine.Object.DestroyImmediate(_character);
             _managerType.GetField("Instance").SetValue(null, null);
@@ -154,6 +164,108 @@ namespace BabinikuGPS.Tests.EditMode
             int daysWithoutToday = (int)withoutTodayStreak.GetType().GetField("SettledDaysThisWeek").GetValue(withoutTodayStreak);
             int daysWithToday = (int)withTodayStreak.GetType().GetField("SettledDaysThisWeek").GetValue(withTodayStreak);
             Assert.AreEqual(daysWithoutToday + 1, daysWithToday);
+        }
+
+        [Test]
+        public void SetLocations_KeepsValidEntryNextToCorruptOnes()
+        {
+            _mapManagerType = RuntimeType("Mapbox.Examples.MapPOIManager");
+            _mapGameObject = new GameObject("MapPOIManagerValidEntryTests");
+            _mapGameObject.SetActive(false);
+            _mapManager = _mapGameObject.AddComponent(_mapManagerType);
+
+            _gachaManagerType = RuntimeType("GachaManager");
+            _gachaGameObject = new GameObject("GachaManagerValidEntryTests");
+            _gachaGameObject.SetActive(false);
+            Component gachaManager = _gachaGameObject.AddComponent(_gachaManagerType);
+            _gachaManagerType.GetField("Instance").SetValue(null, gachaManager);
+            _gachaManagerType.GetField("AllCharacterList", BindingFlags.Instance | BindingFlags.NonPublic)
+                .SetValue(gachaManager, Activator.CreateInstance(
+                    typeof(System.Collections.Generic.List<>).MakeGenericType(RuntimeType("CharacterSO"))));
+
+            _markerPrefab = new GameObject("MarkerPrefab");
+            _markerPrefab.AddComponent(RuntimeType("CharPrefabScript"));
+            _poiHolder = new GameObject("PoiHolder");
+            BindingFlags nonPublic = BindingFlags.Instance | BindingFlags.NonPublic;
+            _mapManagerType.GetField("_markerPrefab", nonPublic).SetValue(_mapManager, _markerPrefab);
+            _mapManagerType.GetField("_poiHolderObject", nonPublic).SetValue(_mapManager, _poiHolder);
+
+            Type poiDataType = RuntimeType("Mapbox.Examples.POICharacterData");
+            Type listType = typeof(System.Collections.Generic.List<>).MakeGenericType(poiDataType);
+            var entries = (System.Collections.IList)Activator.CreateInstance(listType);
+            entries.Add(null);
+            object malformed = Activator.CreateInstance(poiDataType);
+            poiDataType.GetField("locationString").SetValue(malformed, "not-a-coordinate");
+            entries.Add(malformed);
+            object outOfRange = Activator.CreateInstance(poiDataType);
+            poiDataType.GetField("locationString").SetValue(outOfRange, "123.0,127.0");
+            entries.Add(outOfRange);
+            object valid = Activator.CreateInstance(poiDataType);
+            poiDataType.GetField("locationString").SetValue(valid, "37.5,127.0");
+            entries.Add(valid);
+
+            _mapManagerType.GetMethod("SetLocations").Invoke(_mapManager, new object[] { entries });
+
+            Assert.AreEqual(1, _mapManagerType.GetProperty("PinCount").GetValue(_mapManager));
+            var pinDatas = (System.Collections.IList)_mapManagerType.GetProperty("PinDatas").GetValue(_mapManager);
+            Assert.AreEqual(1, pinDatas.Count);
+            Assert.AreSame(valid, pinDatas[0]);
+        }
+
+        [Test]
+        public void ReadOnlyNewerSave_MapButtonOpensMapFromGacha()
+        {
+            Type menuType = RuntimeType("BottomMenuScript");
+            Type panelType = RuntimeType("CurrentPanel");
+            BindingFlags nonPublic = BindingFlags.Instance | BindingFlags.NonPublic;
+            _managerType.GetField("Instance").SetValue(null, _manager);
+
+            foreach (string cameraField in new[] { "MainCamera", "MapCamera", "CafeCamera" })
+            {
+                GameObject cameraObject = new GameObject("HardeningTests." + cameraField);
+                _extraObjects.Add(cameraObject);
+                _managerType.GetField(cameraField).SetValue(_manager, cameraObject.AddComponent<Camera>());
+            }
+
+            Type centerType = RuntimeType("CenterPanelScript");
+            Type panelScriptType = RuntimeType("PanelScript");
+            GameObject centerObject = NewObject("CenterPanel");
+            Component center = centerObject.AddComponent(centerType);
+            foreach (string field in new[] { "CafePanelScript", "GachaPanelScript", "MapPanelScript" })
+                centerType.GetField(field, nonPublic).SetValue(center, NewObject(field).AddComponent(panelScriptType));
+            centerType.GetField("FrameButton", nonPublic).SetValue(center, NewObject("FrameButton"));
+
+            GameObject menuObject = NewObject("BottomMenu");
+            Component menu = menuObject.AddComponent(menuType);
+            GameObject mapUi = NewObject("MapUI");
+            GameObject gachaUi = NewObject("GachaUI");
+            foreach (string field in new[] { "_cafeField", "_mapField", "_gachaField", "_cafeUI", "_cafeButton", "_mapButton", "_gachaButton" })
+                menuType.GetField(field, nonPublic).SetValue(menu, NewObject(field));
+            menuType.GetField("_mapUI", nonPublic).SetValue(menu, mapUi);
+            menuType.GetField("_gachaUI", nonPublic).SetValue(menu, gachaUi);
+            menuType.GetField("_centerPanelScript", nonPublic).SetValue(menu, center);
+            FieldInfo currentPanel = menuType.GetField("CurrentPanel");
+            object gacha = Enum.Parse(panelType, "GACHA");
+            object map = Enum.Parse(panelType, "MAP");
+            currentPanel.SetValue(menu, gacha);
+
+            MethodInfo onMapButtonClick = menuType.GetMethod("OnMapButtonClick");
+            onMapButtonClick.Invoke(menu, null);
+            Assert.AreEqual(gacha, currentPanel.GetValue(menu), "map stays locked until the free guided pull is used");
+
+            _managerType.GetMethod("BlockSaveWrites").Invoke(_manager, null);
+            onMapButtonClick.Invoke(menu, null);
+
+            Assert.AreEqual(map, currentPanel.GetValue(menu));
+            Assert.IsTrue(mapUi.activeSelf);
+            Assert.IsFalse(gachaUi.activeSelf);
+        }
+
+        private GameObject NewObject(string objectName)
+        {
+            GameObject created = new GameObject("HardeningTests." + objectName);
+            _extraObjects.Add(created);
+            return created;
         }
 
         private static Type RuntimeType(string typeName)

@@ -7,32 +7,32 @@ namespace Mapbox.Editor
 	using UnityEditor.IMGUI.Controls;
 	using UnityEngine;
 
-	internal class TreeViewItem<T> : TreeViewItem where T : TreeElement
+	internal class TreeViewItem<T> : UnityEditor.IMGUI.Controls.TreeViewItem<int> where T : TreeElement
 	{
 		public T data { get; set; }
 
-		public TreeViewItem (int id, int depth, string displayName, T data) : base (id, depth, displayName)
+		public TreeViewItem(int id, int depth, string displayName, T data) : base (id, depth, displayName)
 		{
 			this.data = data;
 		}
 	}
 
-	internal class TreeViewWithTreeModel<T> : TreeView where T : TreeElement
+	internal class TreeViewWithTreeModel<T> : TreeView<int> where T : TreeElement
 	{
 		TreeModel<T> m_TreeModel;
-		readonly List<TreeViewItem> m_Rows = new List<TreeViewItem>(100);
+		readonly List<UnityEditor.IMGUI.Controls.TreeViewItem<int>> m_Rows = new List<UnityEditor.IMGUI.Controls.TreeViewItem<int>>(100);
 		public event Action treeChanged;
 
 		public TreeModel<T> treeModel { get { return m_TreeModel; } }
-		public event Action<IList<TreeViewItem>>  beforeDroppingDraggedItems;
+		public event Action<IList<UnityEditor.IMGUI.Controls.TreeViewItem<int>>>  beforeDroppingDraggedItems;
 
 
-		public TreeViewWithTreeModel (TreeViewState state, TreeModel<T> model) : base (state)
+		public TreeViewWithTreeModel (TreeViewState<int> state, TreeModel<T> model) : base (state)
 		{
 			Init (model);
 		}
 
-		public TreeViewWithTreeModel (TreeViewState state, MultiColumnHeader multiColumnHeader, TreeModel<T> model) : base(state, multiColumnHeader)
+		public TreeViewWithTreeModel (TreeViewState<int> state, MultiColumnHeader multiColumnHeader, TreeModel<T> model) : base(state, multiColumnHeader)
 		{
 			Init (model);
 		}
@@ -51,13 +51,13 @@ namespace Mapbox.Editor
 			Reload ();
 		}
 
-		protected override TreeViewItem BuildRoot()
+		protected override UnityEditor.IMGUI.Controls.TreeViewItem<int> BuildRoot()
 		{
 			int depthForHiddenRoot = -1;
 			return new TreeViewItem<T>(m_TreeModel.root.id, depthForHiddenRoot, m_TreeModel.root.name, m_TreeModel.root);
 		}
 
-		protected override IList<TreeViewItem> BuildRows (TreeViewItem root)
+		protected override IList<UnityEditor.IMGUI.Controls.TreeViewItem<int>> BuildRows (UnityEditor.IMGUI.Controls.TreeViewItem<int> root)
 		{
 			if (m_TreeModel.root == null)
 			{
@@ -76,13 +76,13 @@ namespace Mapbox.Editor
 			}
 
 			// We still need to setup the child parent information for the rows since this 
-			// information is used by the TreeView internal logic (navigation, dragging etc)
+			// information is used by the TreeView<int> internal logic (navigation, dragging etc)
 			SetupParentsAndChildrenFromDepths (root, m_Rows);
 
 			return m_Rows;
 		}
 
-		void AddChildrenRecursive (T parent, int depth, IList<TreeViewItem> newRows)
+		void AddChildrenRecursive (T parent, int depth, IList<UnityEditor.IMGUI.Controls.TreeViewItem<int>> newRows)
 		{
 			foreach (T child in parent.children)
 			{
@@ -103,7 +103,7 @@ namespace Mapbox.Editor
 			}
 		}
 
-		void Search(T searchFromThis, string search, List<TreeViewItem> result)
+		void Search(T searchFromThis, string search, List<UnityEditor.IMGUI.Controls.TreeViewItem<int>> result)
 		{
 			if (string.IsNullOrEmpty(search))
 				throw new ArgumentException("Invalid search: cannot be null or empty", "search");
@@ -133,7 +133,7 @@ namespace Mapbox.Editor
 			SortSearchResult(result);
 		}
 
-		protected virtual void SortSearchResult (List<TreeViewItem> rows)
+		protected virtual void SortSearchResult (List<UnityEditor.IMGUI.Controls.TreeViewItem<int>> rows)
 		{
 			rows.Sort ((x,y) => EditorUtility.NaturalCompare (x.displayName, y.displayName)); // sort by displayName by default, can be overriden for multicolumn solutions
 		}
@@ -175,7 +175,7 @@ namespace Mapbox.Editor
 		protected override DragAndDropVisualMode HandleDragAndDrop (DragAndDropArgs args)
 		{
 			// Check if we can handle the current drag data (could be dragged in from other areas/windows in the editor)
-			var draggedRows = DragAndDrop.GetGenericData(k_GenericDragID) as List<TreeViewItem>;
+			var draggedRows = DragAndDrop.GetGenericData(k_GenericDragID) as List<UnityEditor.IMGUI.Controls.TreeViewItem<int>>;
 			if (draggedRows == null)
 				return DragAndDropVisualMode.None;
 
@@ -207,7 +207,7 @@ namespace Mapbox.Editor
 			}
 		}
 
-		public virtual void OnDropDraggedElementsAtIndex (List<TreeViewItem> draggedRows, T parent, int insertIndex)
+		public virtual void OnDropDraggedElementsAtIndex (List<UnityEditor.IMGUI.Controls.TreeViewItem<int>> draggedRows, T parent, int insertIndex)
 		{
 			if (beforeDroppingDraggedItems != null)
 				beforeDroppingDraggedItems (draggedRows);
@@ -222,9 +222,9 @@ namespace Mapbox.Editor
 		}
 
 
-		bool ValidDrag(TreeViewItem parent, List<TreeViewItem> draggedItems)
+		bool ValidDrag(UnityEditor.IMGUI.Controls.TreeViewItem<int> parent, List<UnityEditor.IMGUI.Controls.TreeViewItem<int>> draggedItems)
 		{
-			TreeViewItem currentParent = parent;
+			UnityEditor.IMGUI.Controls.TreeViewItem<int> currentParent = parent;
 			while (currentParent != null)
 			{
 				if (draggedItems.Contains(currentParent))

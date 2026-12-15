@@ -27,7 +27,7 @@
 			normal = new GUIStyleState() { textColor = Color.white }
 		};
 
-		public FeatureSubLayerTreeView(TreeViewState state, MultiColumnHeader multicolumnHeader, TreeModel<FeatureTreeElement> model, int uniqueIdentifier = 3000) : base(state, multicolumnHeader, model)
+		public FeatureSubLayerTreeView(TreeViewState<int> state, MultiColumnHeader multicolumnHeader, TreeModel<FeatureTreeElement> model, int uniqueIdentifier = 3000) : base(state, multicolumnHeader, model)
 		{
 			showAlternatingRowBackgrounds = true;
 			showBorder = true;
@@ -37,7 +37,7 @@
 			Reload();
 		}
 
-		protected override bool CanRename(TreeViewItem item)
+		protected override bool CanRename(UnityEditor.IMGUI.Controls.TreeViewItem<int> item)
 		{
 			// Only allow rename if we can show the rename overlay with a certain width (label might be clipped by other columns)
 			Rect renameRect = GetRenameRect(treeViewRect, 0, item);
@@ -62,7 +62,7 @@
 			}
 		}
 
-		protected override Rect GetRenameRect(Rect rowRect, int row, TreeViewItem item)
+		protected override Rect GetRenameRect(Rect rowRect, int row, UnityEditor.IMGUI.Controls.TreeViewItem<int> item)
 		{
 			Rect cellRect = GetCellRectForTreeFoldouts(rowRect);
 			cellRect.xMin = nameOffset;

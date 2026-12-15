@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using BabinikuGPS.Core;
 using Mapbox.Unity.Location;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 /// <summary>
 /// Runtime tracker that maintains a bounded rolling ring buffer of GPS samples
@@ -69,7 +70,23 @@ public class MovementSafetyTracker : MonoBehaviour
         DontDestroyOnLoad(gameObject);
     }
 
+    private void OnEnable()
+    {
+        SceneManager.sceneLoaded += OnSceneLoaded;
+    }
+
+    private void OnDisable()
+    {
+        SceneManager.sceneLoaded -= OnSceneLoaded;
+    }
+
     private void Start()
+    {
+        EnsureSubscribed();
+    }
+
+    // The tracker starts in the first scene, before the map scene's LocationProviderFactory exists.
+    private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
     {
         EnsureSubscribed();
     }

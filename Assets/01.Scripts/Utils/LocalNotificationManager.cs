@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using BabinikuGPS.Core;
 using Mapbox.Examples;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 #if UNITY_ANDROID && UNITY_MOBILE_NOTIFICATIONS
 using Unity.Notifications.Android;
 #endif
@@ -25,6 +26,9 @@ public class LocalNotificationManager : MonoBehaviour
     public NotificationPreferences Preferences { get; private set; }
     public bool IsMuted => Preferences.MuteAll;
     public event Action<NotificationPreferences> PreferencesChanged;
+
+    /// <summary>Number of times a schedule has been built from game state since launch.</summary>
+    public int ScheduleRefreshCount { get; private set; }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     private static void Bootstrap()
@@ -63,7 +67,23 @@ public class LocalNotificationManager : MonoBehaviour
         _backend = CreateBackend();
     }
 
+    private void OnEnable()
+    {
+        SceneManager.sceneLoaded += OnSceneLoaded;
+    }
+
+    private void OnDisable()
+    {
+        SceneManager.sceneLoaded -= OnSceneLoaded;
+    }
+
     private void Start()
+    {
+        RefreshSchedule();
+    }
+
+    // The manager starts in the first scene, before the map scene's GameManager exists.
+    private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
     {
         RefreshSchedule();
     }
@@ -150,6 +170,8 @@ public class LocalNotificationManager : MonoBehaviour
 
         for (int i = 0; i < plan.ToSchedule.Count; i++)
             _backend.Schedule(plan.ToSchedule[i]);
+
+        ScheduleRefreshCount++;
     }
 
     private static NotificationPreferences LoadPreferences()

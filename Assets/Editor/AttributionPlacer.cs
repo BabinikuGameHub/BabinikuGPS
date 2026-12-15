@@ -13,7 +13,7 @@ public static class AttributionPlacer
     private const string PrefabPath = "Assets/Mapbox/Prefabs/Attribution.prefab";
     private const string MapPanelPath = "MainCanvus/Main/[Panel] Map";
     private const string InstanceName = "Attribution";
-    private const float UiScale = 1.5f;      // the prefab is laid out for a 960-wide canvas; MainCanvus is 1080 wide
+    private const float UiScale = 1.5f;      // enlarged so the logo and its (i) button stay readable and tappable on a phone
     private const float EdgeMargin = 12f;
     private const float InfoButtonReach = 47f; // logo right edge to the right edge of its (i) button, in prefab units
 

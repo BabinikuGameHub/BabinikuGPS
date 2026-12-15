@@ -341,9 +341,15 @@ public class CafeHudController : MonoBehaviour
 
     private void OnTelemetryClicked()
     {
-        MapboxTelemetryPreference.SetEnabled(!MapboxTelemetryPreference.IsEnabled);
-        RefreshTelemetryButton();
-        AudioManager.Instance?.PlaySoftTap();
+        try
+        {
+            MapboxTelemetryPreference.SetEnabled(!MapboxTelemetryPreference.IsEnabled);
+        }
+        finally
+        {
+            RefreshTelemetryButton();
+            AudioManager.Instance?.PlaySoftTap();
+        }
     }
 
     private void OnMuteChanged(bool _)

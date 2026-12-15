@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using BabinikuGPS.Core;
 using NUnit.Framework;
 
@@ -70,6 +71,33 @@ namespace BabinikuGPS.Tests.EditMode
 
     public class TelemetryPreferenceLogicTests
     {
+#if UNITY_ANDROID
+        [Test]
+        public void UninitializedAndroidTelemetryAcceptsOnOffOn()
+        {
+            var type = System.AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("Mapbox.Unity.Telemetry.TelemetryAndroid")).First(t => t != null);
+            var telemetry = Activator.CreateInstance(type);
+            var set = type.GetMethod("SetLocationCollectionState");
+            Assert.DoesNotThrow(() => { set.Invoke(telemetry, new object[] { true }); set.Invoke(telemetry, new object[] { false }); set.Invoke(telemetry, new object[] { true }); });
+        }
+#endif
+
+        [Test]
+        public void StoredPreferenceTogglesOnOffOn()
+        {
+            const string key = "babiniku.tests.telemetry.toggle";
+            try
+            {
+                UnityEngine.PlayerPrefs.DeleteKey(key);
+                foreach (bool expected in new[] { true, false, true })
+                {
+                    UnityEngine.PlayerPrefs.SetInt(key, TelemetryPreferenceLogic.ToStored(expected));
+                    Assert.AreEqual(expected, TelemetryPreferenceLogic.Resolve(UnityEngine.PlayerPrefs.HasKey(key), UnityEngine.PlayerPrefs.GetInt(key)));
+                }
+            }
+            finally { UnityEngine.PlayerPrefs.DeleteKey(key); }
+        }
+
         [Test]
         public void DefaultsToOnWhenNothingIsStored()
         {

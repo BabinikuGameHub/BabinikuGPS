@@ -87,18 +87,10 @@ namespace Mapbox.Unity.Telemetry
 
 		public void SetLocationCollectionState(bool enable)
 		{
-			if (enable)
-			{
-				_telemInstance.Call<bool>("enable");
-			}
-			else
-			{
-				_telemInstance.Call<bool>("disable");
-			}
-			//_telemInstance.Call(
-			//	"setTelemetryEnabled"
-			//	, enable
-			//);
+			if (_telemInstance == null) return;
+			// Legacy Mapbox telemetry AAR can throw on enable on Android 14+ (API 36).
+			try { _telemInstance.Call<bool>(enable ? "enable" : "disable"); }
+			catch (System.Exception ex) { Debug.LogWarning("Mapbox telemetry state change failed: " + ex.Message); }
 		}
 	}
 }

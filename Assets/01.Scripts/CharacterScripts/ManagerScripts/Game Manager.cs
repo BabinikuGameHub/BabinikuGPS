@@ -584,6 +584,7 @@ public class GameManager : MonoBehaviour
     }
 
     // 최신 버전 세이브를 불러온 세션에서는 디스크를 덮어쓰지 않는다
+    public const string NewerSaveMessage = "더 최신 버전의 저장 파일입니다. 앱을 업데이트해 주세요.";
     private bool _saveWriteBlocked;
     public bool IsSaveWriteBlocked => _saveWriteBlocked;
     public bool ShouldAutoStartFreeGuidedPull => !_freeGuidedPullUsed && !_saveWriteBlocked;
@@ -744,7 +745,7 @@ public class PlayerData
                 Debug.LogWarning($"[PlayerData] Save version {result.DetectedVersion} is newer than {CURRENT_VERSION}; writes disabled.");
                 playerData = result.Data;
                 GameManager.Instance.BlockSaveWrites();
-                NotifyAfterLoad("더 최신 버전의 저장 파일입니다. 앱을 업데이트해 주세요.");
+                NotifyAfterLoad(GameManager.NewerSaveMessage);
                 break;
 
             default:

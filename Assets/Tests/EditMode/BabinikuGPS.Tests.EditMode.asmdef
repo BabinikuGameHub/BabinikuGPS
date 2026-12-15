@@ -3,7 +3,8 @@
     "rootNamespace": "BabinikuGPS.Tests.EditMode",
     "references": [
         "BabinikuGPS.Core",
-        "UnityEngine.UI"
+        "UnityEngine.UI",
+        "Unity.TextMeshPro"
     ],
     "includePlatforms": [
         "Editor"

@@ -103,8 +103,19 @@ public class GachaButtonScript : MonoBehaviour
         labelRt.offsetMax = new Vector2(-8f, -4f);
     }
 
+    // 최신 버전 저장 파일(읽기 전용) 상태에서는 뽑기를 시작하지 않고 안내만 띄운다
+    private static bool BlockedByNewerSave()
+    {
+        if (GameManager.Instance == null || !GameManager.Instance.IsSaveWriteBlocked)
+            return false;
+        GameManager.Instance.PopupMessage(GameManager.NewerSaveMessage);
+        return true;
+    }
+
     public void RollGacha()
     {
+        if (BlockedByNewerSave())
+            return;
         if (GameManager.Instance != null && !GameManager.Instance.FreeGuidedPullUsed)
         {
             RollFreeGuidedGacha();
@@ -115,6 +126,8 @@ public class GachaButtonScript : MonoBehaviour
 
     public void RollSingleGacha()
     {
+        if (BlockedByNewerSave())
+            return;
         if (GameManager.Instance != null && !GameManager.Instance.FreeGuidedPullUsed)
         {
             RollFreeGuidedGacha();

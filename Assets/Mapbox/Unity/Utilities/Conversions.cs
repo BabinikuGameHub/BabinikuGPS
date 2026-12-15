@@ -67,7 +67,7 @@ namespace Mapbox.Unity.Utilities
 
 		public static String LatLonToString(Vector2d latlon)
 		{
-			string s = $"{latlon.x},{latlon.y}";
+			string s = string.Format(CultureInfo.InvariantCulture, "{0},{1}", latlon.x, latlon.y);
 
 			return s;
 		}

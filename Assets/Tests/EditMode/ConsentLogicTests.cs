@@ -82,6 +82,71 @@ namespace BabinikuGPS.Tests.EditMode
         }
 #endif
 
+        private const string StoredKey = "MAPBOX_SHOULD_COLLECT_LOCATION";
+
+        [Test]
+        public void MapboxTelemetryPreference_ThrowingSdkPersistsRealKeyAndDoesNotEscape()
+        {
+            bool had = UnityEngine.PlayerPrefs.HasKey(StoredKey);
+            int old = UnityEngine.PlayerPrefs.GetInt(StoredKey, 1);
+            try
+            {
+                Type pref = SquadHarness.RuntimeType("MapboxTelemetryPreference");
+                var setEnabled = pref.GetMethod("SetEnabled", new[] { typeof(bool), typeof(Action<bool>) });
+                Assert.IsNotNull(setEnabled, "SetEnabled(bool, Action<bool>) overload");
+                var isEnabled = pref.GetProperty("IsEnabled");
+                Action<bool> throwing = _ => throw new InvalidOperationException("simulated API 31/34 AAR failure");
+
+                UnityEngine.TestTools.LogAssert.Expect(UnityEngine.LogType.Warning, new System.Text.RegularExpressions.Regex("InvalidOperationException"));
+                Assert.DoesNotThrow(() => setEnabled.Invoke(null, new object[] { false, throwing }));
+                Assert.IsFalse((bool)isEnabled.GetValue(null));
+                Assert.AreEqual(0, UnityEngine.PlayerPrefs.GetInt(StoredKey));
+
+                UnityEngine.TestTools.LogAssert.Expect(UnityEngine.LogType.Warning, new System.Text.RegularExpressions.Regex("InvalidOperationException"));
+                Assert.DoesNotThrow(() => setEnabled.Invoke(null, new object[] { true, throwing }));
+                Assert.IsTrue((bool)isEnabled.GetValue(null));
+                Assert.AreEqual(1, UnityEngine.PlayerPrefs.GetInt(StoredKey));
+            }
+            finally
+            {
+                if (had) UnityEngine.PlayerPrefs.SetInt(StoredKey, old); else UnityEngine.PlayerPrefs.DeleteKey(StoredKey);
+                UnityEngine.PlayerPrefs.Save();
+            }
+        }
+
+        [Test]
+        public void CafeHudController_TelemetryClickRefreshesLabelWhenSdkThrows()
+        {
+            bool had = UnityEngine.PlayerPrefs.HasKey(StoredKey);
+            int old = UnityEngine.PlayerPrefs.GetInt(StoredKey, 1);
+            var go = new UnityEngine.GameObject("CafeHudTest", typeof(UnityEngine.RectTransform));
+            try
+            {
+                UnityEngine.PlayerPrefs.DeleteKey(StoredKey);
+                Type hudType = SquadHarness.RuntimeType("CafeHudController");
+                var hud = go.AddComponent(hudType);
+                const System.Reflection.BindingFlags priv = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
+                hudType.GetMethod("BuildHudIfNeeded", priv).Invoke(hud, null);
+                var toggle = hudType.GetMethod("ToggleTelemetry", new[] { typeof(Action<bool>) });
+                Assert.IsNotNull(toggle, "ToggleTelemetry(Action<bool>)");
+                var label = (TMPro.TextMeshProUGUI)hudType.GetField("_telemetryButtonLabel", priv).GetValue(hud);
+                Action<bool> throwing = _ => throw new InvalidOperationException("simulated API 31/34 AAR failure");
+
+                foreach (string expected in new[] { "지도 개선 데이터 전송 OFF", "지도 개선 데이터 전송 ON", "지도 개선 데이터 전송 OFF" })
+                {
+                    UnityEngine.TestTools.LogAssert.Expect(UnityEngine.LogType.Warning, new System.Text.RegularExpressions.Regex("InvalidOperationException"));
+                    Assert.DoesNotThrow(() => toggle.Invoke(hud, new object[] { throwing }));
+                    Assert.AreEqual(expected, label.text);
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+                if (had) UnityEngine.PlayerPrefs.SetInt(StoredKey, old); else UnityEngine.PlayerPrefs.DeleteKey(StoredKey);
+                UnityEngine.PlayerPrefs.Save();
+            }
+        }
+
         [Test]
         public void StoredPreferenceTogglesOnOffOn()
         {

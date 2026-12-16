@@ -1,3 +1,4 @@
+using System;
 using BabinikuGPS.Core;
 using Mapbox.Unity;
 using UnityEngine;
@@ -15,6 +16,21 @@ public static class MapboxTelemetryPreference
 
     public static void SetEnabled(bool enabled)
     {
-        MapboxAccess.Instance.SetLocationCollectionState(enabled);
+        SetEnabled(enabled, MapboxAccess.Instance.SetLocationCollectionState);
+    }
+
+    /// <summary>Persists the choice first, then applies it to the SDK; an SDK failure never undoes or escapes the saved choice.</summary>
+    public static void SetEnabled(bool enabled, Action<bool> applyToSdk)
+    {
+        PlayerPrefs.SetInt(Constants.Path.SHOULD_COLLECT_LOCATION_KEY, TelemetryPreferenceLogic.ToStored(enabled));
+        PlayerPrefs.Save();
+        try
+        {
+            applyToSdk?.Invoke(enabled);
+        }
+        catch (Exception ex)
+        {
+            Debug.LogWarning($"Mapbox telemetry state change failed ({ex.GetType().Name}): {ex.Message}");
+        }
     }
 }

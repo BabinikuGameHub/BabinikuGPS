@@ -341,9 +341,14 @@ public class CafeHudController : MonoBehaviour
 
     private void OnTelemetryClicked()
     {
+        ToggleTelemetry(Mapbox.Unity.MapboxAccess.Instance.SetLocationCollectionState);
+    }
+
+    public void ToggleTelemetry(System.Action<bool> applyToSdk)
+    {
         try
         {
-            MapboxTelemetryPreference.SetEnabled(!MapboxTelemetryPreference.IsEnabled);
+            MapboxTelemetryPreference.SetEnabled(!MapboxTelemetryPreference.IsEnabled, applyToSdk);
         }
         finally
         {

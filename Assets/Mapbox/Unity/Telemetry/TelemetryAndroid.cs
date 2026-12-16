@@ -88,7 +88,7 @@ namespace Mapbox.Unity.Telemetry
 		public void SetLocationCollectionState(bool enable)
 		{
 			if (_telemInstance == null) return;
-			// Android 14+ rejects this AAR's receiver registration when targetSdk >= 34; telemetry then stays off.
+			// Legacy 4.7.0 AAR lacks PendingIntent mutability (API 31+) and receiver export flags (API 34+); enable() throws under targetSdk 36 and location telemetry stays off.
 			try { _telemInstance.Call<bool>(enable ? "enable" : "disable"); }
 			catch (System.Exception ex) { Debug.LogWarning("Mapbox telemetry state change failed (" + ex.GetType().Name + "): " + ex.Message); }
 		}

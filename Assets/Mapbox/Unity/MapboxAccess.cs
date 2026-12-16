@@ -205,7 +205,14 @@ namespace Mapbox.Unity
 		{
 			PlayerPrefs.SetInt(Constants.Path.SHOULD_COLLECT_LOCATION_KEY, (enable ? 1 : 0));
 			PlayerPrefs.Save();
-			_telemetryLibrary?.SetLocationCollectionState(enable);
+			try
+			{
+				_telemetryLibrary?.SetLocationCollectionState(enable);
+			}
+			catch (Exception ex)
+			{
+				Debug.LogWarning(string.Format("Mapbox telemetry state change failed ({0}): {1}", ex.GetType().Name, ex.Message));
+			}
 		}
 
 		bool GetTelemetryCollectionState()

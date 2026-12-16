@@ -9,6 +9,8 @@ namespace BabinikuGPS.Tests.EditMode
     public class PolygonUnionAreaTests
     {
         private const double Tol = 1e-9;
+        private const int WarmupRuns = 2;
+        private const int MeasuredRuns = 9;
 
         private static double[] Rect(double x0, double y0, double x1, double y1)
         {
@@ -254,6 +256,37 @@ namespace BabinikuGPS.Tests.EditMode
             Assert.Less(sw.ElapsedMilliseconds, 250, $"Dense 225-polygon union took {sw.ElapsedMilliseconds} ms");
         }
 
+        // Wall-clock budgets flake: the same 200-triangle union measured 220-290 ms on a quiet PC and 600-2000 ms
+        // while other processes load the CPU, so a fixed millisecond limit either flakes or has to be so loose it
+        // proves nothing. Instead each round times a fixed reference workload next to the solver and the test
+        // asserts on the median solver/reference ratio. Machine speed cancels out; a real slowdown does not.
+        // Baseline (6000.5.2f1 EditMode, quiet and fully CPU-loaded): ratio 5-8. Budget 20 gives ~2.5x headroom,
+        // and a 3x or larger slowdown of the solver fails it (a 5x slowdown measures ~30).
+        private const double MaxSolverToReferenceRatio = 20.0;
+
+        private static double ReferenceWork()
+        {
+            // Same op mix as the solver: comparison-delegate sort plus floating-point math, fixed size and seed.
+            System.Random rng = new System.Random(12345);
+            List<double> v = new List<double>(40000);
+            for (int i = 0; i < 40000; i++) v.Add(rng.NextDouble());
+            double acc = 0.0;
+            for (int rep = 0; rep < 8; rep++)
+            {
+                v.Sort((a, b) => a.CompareTo(b));
+                for (int i = 0; i < v.Count; i++) acc += v[i] * 0.5 + 1.0 / (1.0 + v[i]);
+                v.Reverse();
+            }
+            return acc;
+        }
+
+        private static double Median(double[] values)
+        {
+            double[] sorted = (double[])values.Clone();
+            System.Array.Sort(sorted);
+            return sorted[sorted.Length / 2];
+        }
+
         [Test]
         public void DenseCluster_200IntersectingTriangles_WithinBudget()
         {
@@ -272,12 +305,32 @@ namespace BabinikuGPS.Tests.EditMode
                 });
             }
 
-            Stopwatch sw = Stopwatch.StartNew();
-            double area = PolygonUnionArea.Compute(tris);
-            sw.Stop();
+            double firstArea = PolygonUnionArea.Compute(tris);
+            Assert.Greater(firstArea, 0.0);
 
-            Assert.Greater(area, 0.0);
-            Assert.Less(sw.ElapsedMilliseconds, 250, $"Dense 200-triangle union took {sw.ElapsedMilliseconds} ms");
+            double[] ratios = new double[MeasuredRuns];
+            double[] solverMs = new double[MeasuredRuns];
+            for (int r = 0; r < WarmupRuns + MeasuredRuns; r++)
+            {
+                Stopwatch reference = Stopwatch.StartNew();
+                ReferenceWork();
+                reference.Stop();
+
+                Stopwatch solver = Stopwatch.StartNew();
+                double area = PolygonUnionArea.Compute(tris);
+                solver.Stop();
+
+                Assert.AreEqual(firstArea, area, 0.0, "Union area must be deterministic across runs");
+                if (r < WarmupRuns)
+                    continue; // JIT and cache warm-up rounds are excluded
+
+                ratios[r - WarmupRuns] = solver.Elapsed.TotalMilliseconds / reference.Elapsed.TotalMilliseconds;
+                solverMs[r - WarmupRuns] = solver.Elapsed.TotalMilliseconds;
+            }
+
+            double medianRatio = Median(ratios);
+            Assert.Less(medianRatio, MaxSolverToReferenceRatio,
+                $"Dense 200-triangle union is {medianRatio:F1}x the reference workload (budget {MaxSolverToReferenceRatio:F0}x, normal 5-8x); median solver time {Median(solverMs):F0} ms");
         }
     }
 }

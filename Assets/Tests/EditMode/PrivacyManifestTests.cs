@@ -7,7 +7,7 @@ namespace BabinikuGPS.Tests.EditMode
 {
     public class PrivacyManifestTests
     {
-        private const string ManifestPath = "Assets/Plugins/Android/BabinikuPrivacy.androidlib/AndroidManifest.xml";
+        private const string ManifestPath = "Assets/Plugins/Android/LauncherManifest.xml";
         private static readonly XNamespace Android = "http://schemas.android.com/apk/res/android";
         private static readonly XNamespace Tools = "http://schemas.android.com/tools";
 
@@ -30,10 +30,13 @@ namespace BabinikuGPS.Tests.EditMode
         }
 
         [Test]
-        public void PrivacyAndroidLibIsAnAndroidLibrary()
+        public void LauncherManifestKeepsUnityDefaults()
         {
-            Assert.IsTrue(File.Exists("Assets/Plugins/Android/BabinikuPrivacy.androidlib/project.properties"));
-            StringAssert.Contains("android.library=true", File.ReadAllText("Assets/Plugins/Android/BabinikuPrivacy.androidlib/project.properties"));
+            XElement root = XDocument.Load(ManifestPath).Root;
+            Assert.AreEqual("preferExternal", (string)root.Attribute(Android + "installLocation"));
+            XElement app = root.Element("application");
+            Assert.AreEqual("@string/app_name", (string)app.Attribute(Android + "label"));
+            Assert.AreEqual("@mipmap/app_icon", (string)app.Attribute(Android + "icon"));
         }
     }
 }

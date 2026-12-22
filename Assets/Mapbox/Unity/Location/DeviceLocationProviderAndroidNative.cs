@@ -42,6 +42,7 @@
 		private AndroidJavaObject _activityContext = null;
 		private AndroidJavaObject _gpsInstance;
 		private AndroidJavaObject _sensorInstance;
+		private readonly BabinikuGPS.Core.LocationPermissionFlow _permissionFlow = new BabinikuGPS.Core.LocationPermissionFlow();
 
 
 		~DeviceLocationProviderAndroidNative() { Dispose(false); }
@@ -144,13 +145,17 @@
 			_currentLocation.IsLocationServiceInitializing = true;
 
 			_pollLocation = null;
+			_permissionFlow.Reset();
 
 
             if (Application.platform == RuntimePlatform.Android)
 			{
 				getActivityContext();
-                getGpsInstance(false);
-                getSensorInstance();
+				if (HasLocationPermission())
+				{
+					getGpsInstance(false);
+					getSensorInstance();
+				}
 
                 if (_pollLocation == null)
 				{
@@ -158,6 +163,62 @@
                     _pollLocation = StartCoroutine(locationRoutine());
 				}
 			}
+		}
+
+		private bool HasLocationPermission()
+		{
+#if UNITY_ANDROID && !UNITY_EDITOR
+			return UnityEngine.Android.Permission.HasUserAuthorizedPermission(BabinikuGPS.Core.LocationPermissionFlow.FineLocationPermission)
+				|| UnityEngine.Android.Permission.HasUserAuthorizedPermission(BabinikuGPS.Core.LocationPermissionFlow.CoarseLocationPermission);
+#else
+			return true;
+#endif
+		}
+
+		internal BabinikuGPS.Core.LocationPermissionStep EvaluatePermissionStep(bool hasFinePermission, bool hasCoarsePermission, Action<string[], Action> requester = null)
+		{
+			BabinikuGPS.Core.LocationPermissionStep step = _permissionFlow.Evaluate(hasFinePermission, hasCoarsePermission);
+			if (step == BabinikuGPS.Core.LocationPermissionStep.RequestAndWait)
+			{
+				if (requester != null)
+					requester(BabinikuGPS.Core.LocationPermissionFlow.AndroidLocationPermissions, _permissionFlow.NotifyResponseReceived);
+				else
+					RequestAndroidLocationPermission(_permissionFlow.NotifyResponseReceived);
+			}
+			return step;
+		}
+
+		private void RequestAndroidLocationPermission(Action onComplete)
+		{
+#if UNITY_ANDROID && !UNITY_EDITOR
+			int remaining = BabinikuGPS.Core.LocationPermissionFlow.AndroidLocationPermissions.Length;
+			bool completed = false;
+			void Finish()
+			{
+				if (completed)
+					return;
+				completed = true;
+				onComplete?.Invoke();
+			}
+
+			var callbacks = new UnityEngine.Android.PermissionCallbacks();
+			callbacks.PermissionGranted += _ => Finish();
+			callbacks.PermissionDenied += _ =>
+			{
+				remaining--;
+				if (remaining <= 0)
+					Finish();
+			};
+			callbacks.PermissionDeniedAndDontAskAgain += _ =>
+			{
+				remaining--;
+				if (remaining <= 0)
+					Finish();
+			};
+			UnityEngine.Android.Permission.RequestUserPermissions(BabinikuGPS.Core.LocationPermissionFlow.AndroidLocationPermissions, callbacks);
+#else
+			onComplete?.Invoke();
+#endif
 		}
 
 
@@ -243,14 +304,42 @@
 					getActivityContext();
 					continue;
 				}
+
+				bool hasFine =
+#if UNITY_ANDROID && !UNITY_EDITOR
+					UnityEngine.Android.Permission.HasUserAuthorizedPermission(BabinikuGPS.Core.LocationPermissionFlow.FineLocationPermission);
+#else
+					true;
+#endif
+				bool hasCoarse =
+#if UNITY_ANDROID && !UNITY_EDITOR
+					UnityEngine.Android.Permission.HasUserAuthorizedPermission(BabinikuGPS.Core.LocationPermissionFlow.CoarseLocationPermission);
+#else
+					true;
+#endif
+				BabinikuGPS.Core.LocationPermissionStep permissionStep = EvaluatePermissionStep(hasFine, hasCoarse);
+				if (permissionStep != BabinikuGPS.Core.LocationPermissionStep.Ready)
+				{
+					_currentLocation.IsLocationServiceEnabled = false;
+					_currentLocation.IsLocationServiceInitializing = permissionStep != BabinikuGPS.Core.LocationPermissionStep.Denied;
+					SendLocation(_currentLocation);
+					yield return _wait1sec;
+					continue;
+				}
+
 				// couldn't get gps plugin instance, wait and retry
 				if (null == _gpsInstance)
                 {
-                    Debug.Log("couldn't get gps plugin instance");
-                    SendLocation(_currentLocation);
-					yield return _wait60sec;
-					getGpsInstance();
-					continue;
+					getGpsInstance(false);
+					if (null == _sensorInstance)
+						getSensorInstance();
+					if (null == _gpsInstance)
+					{
+						Debug.Log("couldn't get gps plugin instance");
+						SendLocation(_currentLocation);
+						yield return _wait60sec;
+						continue;
+					}
 				}
 
 				// update device orientation

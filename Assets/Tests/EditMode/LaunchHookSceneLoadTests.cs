@@ -85,19 +85,73 @@ namespace BabinikuGPS.Tests.EditMode
         }
 
         [Test]
-        public void NotificationScheduleRefreshesWhenTheMapSceneLoadsAfterTheHookStarted()
+        public void NotificationScheduleDoesNotCancelRemindersBeforeSaveLoadsOnColdLaunch()
         {
             Component notifications = CreateNotificationManager();
-            RefreshOnceAtLaunch(notifications);
-            Assert.AreEqual(0, RefreshCount(notifications), "no GameManager yet, nothing can be scheduled");
+            Type backendInterface = notifications.GetType().GetNestedType("INotificationBackend", BindingFlags.NonPublic);
+            RecordingNotificationBackendProxy recording = RecordingNotificationBackendProxy.Create(backendInterface);
+            notifications.GetType().GetField("_backend", NonPublicInstance).SetValue(notifications, recording);
 
+            // Cold launch: GameManager exists in MainScene, Start()/LoadProgress() has NOT run yet,
+            // so HasCompletedTutorial currently reads false despite a tutorial-completed save on disk.
             _managerObject = new GameObject("GameManager");
-            _managerObject.AddComponent(_gameManagerType);
-            _gameManagerType.GetField("Instance").SetValue(null, _managerObject.GetComponent(_gameManagerType));
+            Component gm = _managerObject.AddComponent(_gameManagerType);
+            _gameManagerType.GetField("Instance").SetValue(null, gm);
 
             RaiseSceneLoaded(notifications);
 
-            Assert.AreEqual(1, RefreshCount(notifications), "the schedule must be rebuilt once MainScene is up");
+            Assert.AreEqual(0, recording.CanceledCount,
+                "Cold-launch sceneLoaded must not cancel queued reminders before GameManager finishes loading the save");
+            Assert.AreEqual(0, RefreshCount(notifications),
+                "Refresh must wait until the save has loaded so it sees the real HasCompletedTutorial flag");
+        }
+
+        [Test]
+        public void NotificationScheduleRefreshesAfterSaveLoadsAndSeesTutorialCompleted()
+        {
+            Component notifications = CreateNotificationManager();
+            Type backendInterface = notifications.GetType().GetNestedType("INotificationBackend", BindingFlags.NonPublic);
+            RecordingNotificationBackendProxy recording = RecordingNotificationBackendProxy.Create(backendInterface);
+            notifications.GetType().GetField("_backend", NonPublicInstance).SetValue(notifications, recording);
+
+            _managerObject = new GameObject("GameManager");
+            Component gm = _managerObject.AddComponent(_gameManagerType);
+            _gameManagerType.GetField("Instance").SetValue(null, gm);
+
+            // Simulate post-load state: tutorial was completed in the loaded save.
+            _gameManagerType.GetField("_hasCompletedTutorial", NonPublicInstance).SetValue(gm, true);
+            PropertyInfo isSaveLoaded = _gameManagerType.GetProperty("IsSaveLoaded");
+            Assert.IsNotNull(isSaveLoaded, "GameManager must expose IsSaveLoaded so notifications wait for save load");
+            isSaveLoaded.GetSetMethod(true).Invoke(gm, new object[] { true });
+
+            RaiseSceneLoaded(notifications);
+
+            Assert.AreEqual(1, RefreshCount(notifications), "schedule must refresh once the save is loaded");
+            Assert.Greater(recording.ScheduledCount, 0, "post-load refresh with completed tutorial must schedule reminders");
+        }
+
+        public class RecordingNotificationBackendProxy : DispatchProxy
+        {
+            public int ScheduledCount { get; private set; }
+            public int CanceledCount { get; private set; }
+
+            public static RecordingNotificationBackendProxy Create(Type interfaceType)
+            {
+                MethodInfo create = typeof(DispatchProxy).GetMethod("Create", Type.EmptyTypes)
+                    .MakeGenericMethod(interfaceType, typeof(RecordingNotificationBackendProxy));
+                return (RecordingNotificationBackendProxy)create.Invoke(null, null);
+            }
+
+            protected override object Invoke(MethodInfo targetMethod, object[] args)
+            {
+                if (targetMethod.Name == "Schedule")
+                    ScheduledCount++;
+                else if (targetMethod.Name == "Cancel")
+                    CanceledCount++;
+                else if (targetMethod.Name == "HasPermission")
+                    return true;
+                return null;
+            }
         }
 
         private Component CreateTracker()

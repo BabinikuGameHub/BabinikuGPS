@@ -93,6 +93,49 @@ namespace Mapbox.Unity.Location
 		private void OnAllow() { _gotPermissionRequestResponse = true; }
 		private void OnDeny() { _gotPermissionRequestResponse = true; }
 		private void OnDenyAndNeverAskAgain() { _gotPermissionRequestResponse = true; }
+
+		internal void RequestAndroidLocationPermission(Action<string[], Action<bool>> requester = null)
+		{
+			_gotPermissionRequestResponse = false;
+			if (requester != null)
+			{
+				requester(BabinikuGPS.Core.LocationPermissionFlow.AndroidLocationPermissions, granted =>
+				{
+					if (granted) OnAllow();
+					else OnDeny();
+				});
+				return;
+			}
+
+#if !UNITY_EDITOR
+			int remaining = BabinikuGPS.Core.LocationPermissionFlow.AndroidLocationPermissions.Length;
+			var callbacks = new UnityEngine.Android.PermissionCallbacks();
+			callbacks.PermissionGranted += _ => OnAllow();
+			callbacks.PermissionDenied += _ =>
+			{
+				remaining--;
+				if (remaining <= 0) OnDeny();
+			};
+			callbacks.PermissionDeniedAndDontAskAgain += _ =>
+			{
+				remaining--;
+				if (remaining <= 0) OnDenyAndNeverAskAgain();
+			};
+			UnityEngine.Android.Permission.RequestUserPermissions(BabinikuGPS.Core.LocationPermissionFlow.AndroidLocationPermissions, callbacks);
+#else
+			OnAllow();
+#endif
+		}
+
+		private bool HasAndroidLocationPermission()
+		{
+#if !UNITY_EDITOR
+			return UnityEngine.Android.Permission.HasUserAuthorizedPermission(BabinikuGPS.Core.LocationPermissionFlow.FineLocationPermission)
+				|| UnityEngine.Android.Permission.HasUserAuthorizedPermission(BabinikuGPS.Core.LocationPermissionFlow.CoarseLocationPermission);
+#else
+			return true;
+#endif
+		}
 #endif
 
 
@@ -183,11 +226,11 @@ namespace Mapbox.Unity.Location
 #endif
 
 
-			//request runtime fine location permission on Android if not yet allowed
+			//request runtime fine/coarse location permission on Android if not yet allowed
 #if UNITY_ANDROID
-			if (!_locationService.isEnabledByUser)
+			if (!HasAndroidLocationPermission() && !_locationService.isEnabledByUser)
 			{
-				UniAndroidPermission.RequestPermission(AndroidPermission.ACCESS_FINE_LOCATION);
+				RequestAndroidLocationPermission();
 				//wait for user to allow or deny
 				while (!_gotPermissionRequestResponse) { yield return _wait1sec; }
 			}

@@ -86,6 +86,7 @@ public class GameManager : MonoBehaviour
     public PlayerLifetimeRecords LifetimeRecords => _lifetimeRecords;
     public TerritoryHistory TerritoryHistory => _territoryHistory;
     public bool HasCompletedTutorial => _hasCompletedTutorial;
+    public bool IsSaveLoaded { get; private set; }
     public long LastCafeClaimUtcTicks => _lastCafeClaimUtcTicks;
     public int PityCounter => _pityCounter;
     public int FanTokens => _fanTokens;
@@ -128,6 +129,8 @@ public class GameManager : MonoBehaviour
     {
         saveFilePath = Path.Combine(Application.persistentDataPath, "playerData.json");
         LoadProgress();
+        IsSaveLoaded = true;
+        LocalNotificationManager.Instance?.RefreshSchedule();
 
         if (CafeFieldManager.Instance != null)
             CafeFieldManager.Instance.InitializeWithSaveData();

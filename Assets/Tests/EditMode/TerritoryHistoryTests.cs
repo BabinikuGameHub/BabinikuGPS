@@ -288,5 +288,27 @@ namespace BabinikuGPS.Tests.EditMode
             };
             CollectionAssert.AreEqual(new[] { "2026-11-24" }, TerritoryHistory.ExtractSettledGameDayDates(records));
         }
+
+        [Test]
+        public void Add_NearCollinearSliverUnderOneSqM_IsRecordedForStreakAndRoundTrips()
+        {
+            // Three spaced pins (~50 m apart) slightly off a line: area is positive but well below 1 m^2.
+            const double lat1 = 37.5000000, lon1 = 127.0000000;
+            const double lat2 = 37.5000000, lon2 = 127.0005000;
+            const double lat3 = 37.5000001, lon3 = 127.0002500;
+            double area = GeoTriangleMath.EvaluateTriangle(lat1, lon1, lat2, lon2, lat3, lon3).AreaSqM;
+            Assert.Greater(area, 0.0);
+            Assert.Less(area, 1.0, "test fixture must be a sub-1 m^2 sliver");
+
+            TerritoryHistory history = new TerritoryHistory();
+            Assert.IsTrue(history.Add(lat1, lon1, lat2, lon2, lat3, lon3, "2026-12-22", 150),
+                "confirmed sub-1 m^2 sliver that pays out must also be recorded in territory history");
+            Assert.AreEqual(1, history.Count);
+            CollectionAssert.AreEqual(new[] { "2026-12-22" }, history.GetSettledGameDayDates());
+
+            TerritoryHistory loaded = TerritoryHistory.FromSaveData(history.ToSaveData());
+            Assert.AreEqual(1, loaded.Count, "sub-1 m^2 sliver must survive save/load round-trip");
+            CollectionAssert.AreEqual(new[] { "2026-12-22" }, loaded.GetSettledGameDayDates());
+        }
     }
 }

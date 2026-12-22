@@ -57,15 +57,27 @@ namespace BabinikuGPS.Tests.EditMode
         }
 
         [Test]
-        public void ConsentCopyNamesLocationMapboxAndFirebaseWithoutLocation()
+        public void ConsentCopyNamesLocationAndMapboxAndGatesFirebaseOnBuildFlag()
         {
+            string withoutFirebase = ConsentLogic.BuildBodyText(false);
+            StringAssert.Contains("위치", withoutFirebase);
+            StringAssert.Contains("기기", withoutFirebase);
+            StringAssert.Contains("Mapbox", withoutFirebase);
+            StringAssert.Contains("지도 개선 데이터 전송", withoutFirebase);
+            StringAssert.DoesNotContain("Firebase", withoutFirebase);
+
+            string withFirebase = ConsentLogic.BuildBodyText(true);
+            StringAssert.Contains("Firebase", withFirebase);
+            StringAssert.Contains("위치 정보는 포함되지 않", withFirebase);
+
             string body = ConsentLogic.BodyText;
-            StringAssert.Contains("위치", body);
-            StringAssert.Contains("기기", body);
-            StringAssert.Contains("Mapbox", body);
-            StringAssert.Contains("지도 개선 데이터 전송", body);
+#if BABINIKU_FIREBASE
+            Assert.IsTrue(ConsentLogic.FirebaseIncludedInBuild);
             StringAssert.Contains("Firebase", body);
-            StringAssert.Contains("위치 정보는 포함되지 않", body);
+#else
+            Assert.IsFalse(ConsentLogic.FirebaseIncludedInBuild);
+            StringAssert.DoesNotContain("Firebase", body);
+#endif
         }
     }
 

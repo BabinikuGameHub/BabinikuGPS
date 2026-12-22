@@ -139,7 +139,7 @@ public class LocalNotificationManager : MonoBehaviour
 
     public void RefreshSchedule()
     {
-        if (_backend == null || GameManager.Instance == null)
+        if (_backend == null || GameManager.Instance == null || !GameManager.Instance.IsSaveLoaded)
             return;
 
         bool hasResolvedToday = MapPOIManager.Instance != null

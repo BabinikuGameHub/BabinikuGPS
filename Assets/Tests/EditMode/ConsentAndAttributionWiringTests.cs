@@ -3,6 +3,7 @@ using NUnit.Framework;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
 
 namespace BabinikuGPS.Tests.EditMode
@@ -62,6 +63,36 @@ namespace BabinikuGPS.Tests.EditMode
                 Assert.GreaterOrEqual(main.anchorMin.y, bottomMenu.anchorMax.y, "Map panel starts above the bottom menu");
             }
             finally { EditorSceneManager.CloseScene(scene, true); }
+        }
+
+        [Test]
+        public void InstantiatingAttributionPrefabInMainSceneKeepsOnlyOneActiveEventSystem()
+        {
+            Scene scene = EditorSceneManager.OpenScene(MainScenePath, OpenSceneMode.Additive);
+            GameObject spawned = null;
+            try
+            {
+                GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Mapbox/Prefabs/Attribution.prefab");
+                Assert.IsNotNull(prefab, "Attribution.prefab must exist");
+
+                spawned = (GameObject)PrefabUtility.InstantiatePrefab(prefab, scene);
+                Assert.IsNotNull(spawned);
+
+                EventSystem[] activeInScene = scene.GetRootGameObjects()
+                    .SelectMany(r => r.GetComponentsInChildren<EventSystem>(false))
+                    .Where(es => es.enabled && es.gameObject.activeInHierarchy)
+                    .ToArray();
+
+                Assert.AreEqual(1, activeInScene.Length,
+                    $"Expected exactly 1 active EventSystem in MainScene after instantiating Attribution.prefab, found {activeInScene.Length}: " +
+                    string.Join(", ", activeInScene.Select(es => es.gameObject.name)));
+            }
+            finally
+            {
+                if (spawned != null)
+                    Object.DestroyImmediate(spawned);
+                EditorSceneManager.CloseScene(scene, true);
+            }
         }
     }
 }

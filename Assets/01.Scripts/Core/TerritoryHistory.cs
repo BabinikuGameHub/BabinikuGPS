@@ -73,9 +73,11 @@ namespace BabinikuGPS.Core
         {
             if (!IsValidCorner(lat1, lon1) || !IsValidCorner(lat2, lon2) || !IsValidCorner(lat3, lon3))
                 return false;
+            if (!HasDistinctCorners(lat1, lon1, lat2, lon2, lat3, lon3))
+                return false;
 
             double area = GeoTriangleMath.EvaluateTriangle(lat1, lon1, lat2, lon2, lat3, lon3).AreaSqM;
-            if (double.IsNaN(area) || area < MinAreaSqM)
+            if (double.IsNaN(area) || double.IsInfinity(area) || area < 0.0)
                 return false;
 
             if (!_totalAreaDirty)
@@ -144,15 +146,18 @@ namespace BabinikuGPS.Core
                     continue;
                 if (!IsValidCorner(r.Lat1, r.Lon1) || !IsValidCorner(r.Lat2, r.Lon2) || !IsValidCorner(r.Lat3, r.Lon3))
                     continue;
+                if (!HasDistinctCorners(r.Lat1, r.Lon1, r.Lat2, r.Lon2, r.Lat3, r.Lon3))
+                    continue;
 
                 double geomArea = GeoTriangleMath.EvaluateTriangle(r.Lat1, r.Lon1, r.Lat2, r.Lon2, r.Lat3, r.Lon3).AreaSqM;
-                if (double.IsNaN(geomArea) || geomArea < MinAreaSqM)
+                if (double.IsNaN(geomArea) || double.IsInfinity(geomArea) || geomArea < 0.0)
                     continue;
 
                 TerritoryRecord copy = r.Clone();
                 copy.SettledOn ??= string.Empty;
                 copy.Score = Math.Max(0L, copy.Score);
-                if (double.IsNaN(copy.AreaSqM) || double.IsInfinity(copy.AreaSqM) || copy.AreaSqM <= 0.0)
+                if (double.IsNaN(copy.AreaSqM) || double.IsInfinity(copy.AreaSqM) || copy.AreaSqM < 0.0 ||
+                    (copy.AreaSqM == 0.0 && geomArea > 0.0))
                     copy.AreaSqM = geomArea;
 
                 history._records.Add(copy);
@@ -345,6 +350,14 @@ namespace BabinikuGPS.Core
                 && !double.IsInfinity(lat) && !double.IsInfinity(lon)
                 && lat >= -90.0 && lat <= 90.0
                 && lon >= -180.0 && lon <= 180.0;
+        }
+
+        private static bool HasDistinctCorners(double lat1, double lon1, double lat2, double lon2, double lat3, double lon3)
+        {
+            bool same12 = lat1 == lat2 && lon1 == lon2;
+            bool same23 = lat2 == lat3 && lon2 == lon3;
+            bool same31 = lat3 == lat1 && lon3 == lon1;
+            return !same12 && !same23 && !same31;
         }
     }
 }

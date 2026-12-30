@@ -72,7 +72,7 @@ public class PlayerLocationFollower : MonoBehaviour
         if (_map == null)
             _map = LocationProviderFactory.Instance.mapManager;
 
-        _map.OnInitialized += () => _isInitialized = true;
+        _map.OnInitialized += HandleMapInitialized;
 
         _locationProvider = LocationProviderFactory.Instance.DefaultLocationProvider;
         _locationProvider.OnLocationUpdated += OnLocationUpdated;
@@ -81,8 +81,12 @@ public class PlayerLocationFollower : MonoBehaviour
         ProcessLocation(_locationProvider.CurrentLocation, allowStaleInitialFix: true);
     }
 
+    private void HandleMapInitialized() => _isInitialized = true;
+
     private void OnDestroy()
     {
+        if (!ReferenceEquals(_map, null))
+            _map.OnInitialized -= HandleMapInitialized;
         if (_locationProvider != null)
             _locationProvider.OnLocationUpdated -= OnLocationUpdated;
     }

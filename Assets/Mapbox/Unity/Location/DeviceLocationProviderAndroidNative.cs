@@ -38,6 +38,7 @@
 		private bool _disposed;
 		private static object _lock = new object();
 		private Coroutine _pollLocation;
+		private bool _pausedByApp;
 
 		private AndroidJavaObject _activityContext = null;
 		private AndroidJavaObject _gpsInstance;
@@ -84,6 +85,11 @@
 						_sensorInstance.Dispose();
 						_sensorInstance = null;
 					}
+					if (null != _activityContext)
+					{
+						_activityContext.Dispose();
+						_activityContext = null;
+					}
 				}
 			}
 			catch (Exception ex)
@@ -96,7 +102,39 @@
 		protected virtual void OnDestroy() { shutdown(); }
 
 
-		protected virtual void OnDisable() { shutdown(); }
+		protected virtual void OnDisable()
+		{
+			_pausedByApp = false;
+			StopTracking();
+		}
+
+
+		// Backgrounding does not call OnDisable, so GPS and sensor listeners would keep running.
+		// The permission dialog itself pauses the app: _permissionFlow is kept so resume never re-prompts.
+		protected virtual void OnApplicationPause(bool paused)
+		{
+			if (paused)
+			{
+				_pausedByApp = true;
+				StopTracking();
+			}
+			else if (_pausedByApp && isActiveAndEnabled)
+			{
+				_pausedByApp = false;
+				StartTracking();
+			}
+		}
+
+
+		private void StopTracking()
+		{
+			if (_pollLocation != null)
+			{
+				StopCoroutine(_pollLocation);
+				_pollLocation = null;
+			}
+			shutdown();
+		}
 
 		//protected virtual void Awake()
 		//{
@@ -146,7 +184,13 @@
 
 			_pollLocation = null;
 			_permissionFlow.Reset();
+			StartTracking();
+		}
 
+		private void StartTracking()
+		{
+			_currentLocation.IsLocationServiceEnabled = false;
+			_currentLocation.IsLocationServiceInitializing = true;
 
             if (Application.platform == RuntimePlatform.Android)
 			{
@@ -224,6 +268,9 @@
 
 		private void getActivityContext()
 		{
+			_activityContext?.Dispose();
+			_activityContext = null;
+
 			using (AndroidJavaClass activityClass = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
 			{
 				_activityContext = activityClass.GetStatic<AndroidJavaObject>("currentActivity");
@@ -345,7 +392,6 @@
 				// update device orientation
 				if (null != _sensorInstance)
                 {
-                    Debug.Log("update device orientation");
                     _currentLocation.DeviceOrientation = _sensorInstance.Call<float>("getOrientation");
 				}
 
@@ -386,8 +432,8 @@
 				try
 				{
 
-                    AndroidJavaObject locNetwork = _gpsInstance.Get<AndroidJavaObject>("lastKnownLocationNetwork");
-					AndroidJavaObject locGps = _gpsInstance.Get<AndroidJavaObject>("lastKnownLocationGps");
+                    using AndroidJavaObject locNetwork = _gpsInstance.Get<AndroidJavaObject>("lastKnownLocationNetwork");
+					using AndroidJavaObject locGps = _gpsInstance.Get<AndroidJavaObject>("lastKnownLocationGps");
 
 					// easy cases: neither or either gps location or network location available
 					if (null == locGps & null == locNetwork) { populateCurrentLocation(null); }

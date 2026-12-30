@@ -216,7 +216,8 @@ public class GameManager : MonoBehaviour
     //세이브 로드 관련
     public void SaveProgress()
     {
-        if (_saveWriteBlocked)
+        // Before LoadProgress finishes the in-memory state is empty and would overwrite the real save.
+        if (!IsSaveLoaded || _saveWriteBlocked)
             return;
 
         PlayerData.SaveProgress(
@@ -333,6 +334,25 @@ public class GameManager : MonoBehaviour
     private void OnApplicationQuit()
     {
         SaveProgress();
+    }
+
+    // Android often kills a backgrounded app without ever calling OnApplicationQuit.
+    private void OnApplicationPause(bool paused)
+    {
+        if (paused)
+            SaveProgress();
+    }
+
+    // Latest state known to be on disk (loaded, then every successful save).
+    internal PlayerData LoadedPlayerData => _playerData;
+    internal void RememberSavedData(PlayerData data) => _playerData = data;
+
+    public const string SaveFailedMessage = "저장에 실패했습니다. 저장 공간을 확인해 주세요.";
+
+    internal void NotifySaveFailed()
+    {
+        if (CommonPanel != null && _popupPrefab != null)
+            PopupMessage(SaveFailedMessage);
     }
 
     //카메라 전환 관련
@@ -681,15 +701,19 @@ public class PlayerData
 
         PlayerLifetimeRecords safeRecords = lifetimeRecords ?? new PlayerLifetimeRecords();
 
+        // The pin manager can be torn down before the quit-time save; keep the last known pins then.
+        MapPOIManager pins = MapPOIManager.Instance;
+        PlayerData previous = GameManager.Instance.LoadedPlayerData;
+
         PlayerData data = new PlayerData
         {
             version = CURRENT_VERSION,
             points = currentScore,
             characters = characterCounts,
-            poiData = MapPOIManager.Instance.GetPOIDatas(),
+            poiData = pins != null ? pins.GetPOIDatas() : previous?.poiData ?? new List<POICharacterData>(),
             ResetTime = LastResetTime,
-            RemainingPins = MapPOIManager.Instance.RemainingPin,
-            MaxPins = MapPOIManager.Instance.MaxPin,
+            RemainingPins = pins != null ? pins.RemainingPin : previous?.RemainingPins ?? 3,
+            MaxPins = pins != null ? pins.MaxPin : previous?.MaxPins ?? 3,
             HasResolvedToday = GameManager.Instance.GetResolveNum() <= 0,
             totalTrianglesSettled = safeRecords.TotalTrianglesSettled,
             bestSingleDayScore = safeRecords.BestSingleDayScore,
@@ -712,7 +736,18 @@ public class PlayerData
 
 
         string saveFilePath = Path.Combine(Application.persistentDataPath, "playerData.json");
-        SaveFileStore.WriteAtomic(saveFilePath, json);
+        try
+        {
+            SaveFileStore.WriteAtomic(saveFilePath, json);
+        }
+        catch (Exception ex)
+        {
+            // Callers have already applied the pin/score change; let them finish and tell the player.
+            Debug.LogWarning($"[PlayerData] Save failed ({ex.GetType().Name}): {ex.Message}");
+            GameManager.Instance.NotifySaveFailed();
+            return;
+        }
+        GameManager.Instance.RememberSavedData(data);
 
     }
 

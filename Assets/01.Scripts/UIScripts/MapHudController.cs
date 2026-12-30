@@ -673,10 +673,11 @@ public class MapHudController : MonoBehaviour
         _lastGpsEvalTime = now;
 
         PlayerLocationFollower follower = PlayerLocationFollower.Instance;
-        bool hasAnyFix = follower == null || follower.HasFix;
+        bool hasAnyFix = follower != null && follower.HasFix;
         double fixAgeSeconds = follower == null ? 0.0 : follower.LastFixAgeSeconds;
         float accuracyMeters = follower == null ? 0f : follower.LastFixAccuracyMeters;
-        bool locationEnabled = Application.isEditor || Input.location.isEnabledByUser;
+        bool locationEnabled = HasLocationAccess(
+            Application.isEditor, Input.location.isEnabledByUser, HasRuntimeLocationPermission());
 
         GpsBannerStatus status = _gpsBannerState.Evaluate(
             locationEnabled,
@@ -700,6 +701,20 @@ public class MapHudController : MonoBehaviour
         _gpsBannerText.text = status == GpsBannerStatus.PermissionOrServiceDisabled
             ? "위치 서비스/권한이 꺼져 있습니다 (기기 설정에서 위치 허용 필요)"
             : "GPS 위치 신호를 찾는 중... (실외에서 더 정확해집니다)";
+    }
+
+    // isEnabledByUser is only the OS location switch; a denied app permission leaves it true.
+    internal static bool HasLocationAccess(bool isEditor, bool serviceEnabled, bool hasPermission)
+        => isEditor || (serviceEnabled && hasPermission);
+
+    private static bool HasRuntimeLocationPermission()
+    {
+#if UNITY_ANDROID && !UNITY_EDITOR
+        return UnityEngine.Android.Permission.HasUserAuthorizedPermission(LocationPermissionFlow.FineLocationPermission)
+            || UnityEngine.Android.Permission.HasUserAuthorizedPermission(LocationPermissionFlow.CoarseLocationPermission);
+#else
+        return true;
+#endif
     }
 
     public void ShowSafetyNotice(string message, float durationSeconds = 3.5f)

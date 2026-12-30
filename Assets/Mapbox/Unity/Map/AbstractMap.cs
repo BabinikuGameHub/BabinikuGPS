@@ -916,6 +916,43 @@ namespace Mapbox.Unity.Map
 			}
 		}
 
+		// ---- BabinikuGPS: recovery of tiles whose download failed (offline, tunnel) --------------------------------
+		// A failed tile stays in ActiveTiles, so the tile provider never asks for it again.
+		private static bool IsErrored(UnityTile tile)
+		{
+			return tile != null && (tile.VectorDataState == MeshGeneration.Enums.TilePropertyState.Error
+				|| tile.RasterDataState == MeshGeneration.Enums.TilePropertyState.Error
+				|| tile.HeightDataState == MeshGeneration.Enums.TilePropertyState.Error);
+		}
+
+		public bool HasErroredTiles
+		{
+			get
+			{
+				if (_mapVisualizer == null) return false;
+				foreach (var item in _mapVisualizer.ActiveTiles)
+				{
+					if (!_heldTiles.Contains(item.Key) && IsErrored(item.Value)) return true;
+				}
+				return false;
+			}
+		}
+
+		public void RetryErroredTiles()
+		{
+			if (_mapVisualizer == null) return;
+			var errored = new List<UnwrappedTileId>();
+			foreach (var item in _mapVisualizer.ActiveTiles)
+			{
+				if (!_heldTiles.Contains(item.Key) && IsErrored(item.Value)) errored.Add(item.Key);
+			}
+			foreach (var id in errored)
+			{
+				TileProvider_OnTileRemoved(id);
+				TileProvider_OnTileAdded(id);
+			}
+		}
+
 		private void TriggerTileRedrawForExtent(ExtentArgs currentExtent)
 		{
 			var _activeTiles = _mapVisualizer.ActiveTiles;

@@ -534,7 +534,7 @@ namespace Mapbox.Unity.MeshGeneration.Interfaces
 				for (int i = 0; i < featureCount; i++)
 				{
 					//checking if tile is recycled and changed
-					if (tile.UnwrappedTileId != tileId || !_activeCoroutines.ContainsKey(tile) || tile.TileState == Enums.TilePropertyState.Unregistered)
+					if (tile == null || tile.UnwrappedTileId != tileId || !_activeCoroutines.ContainsKey(tile) || tile.TileState == Enums.TilePropertyState.Unregistered)
 					{
 						yield break;
 					}

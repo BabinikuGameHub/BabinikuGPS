@@ -93,10 +93,21 @@ namespace Mapbox.Unity.Utilities
 
 			var response = Response.FromWebResponse(this, _request, null);
 
-			_callback(response);
-			_request.Dispose();
-			_request = null;
-			IsCompleted = true;
+			Complete(response);
+		}
+
+		private void Complete(Response response)
+		{
+			try
+			{
+				_callback(response);
+			}
+			finally
+			{
+				_request?.Dispose();
+				_request = null;
+				IsCompleted = true;
+			}
 		}
 	}
 }

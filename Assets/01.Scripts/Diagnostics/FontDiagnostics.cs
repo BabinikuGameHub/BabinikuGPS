@@ -172,7 +172,8 @@ public class FontDiagnostics : MonoBehaviour
 
     private static float ReadZTest(Material mat)
     {
-        if (mat == null)
+        // GetFloat on a missing property logs an error, and OnGUI calls this several times a frame.
+        if (mat == null || !mat.HasProperty(GuiZTestModeId))
             return UiFontShaderLogic.ZTestUnset;
         float v = mat.GetFloat(GuiZTestModeId);
         return v > 0f ? v : UiFontShaderLogic.ZTestUnset;

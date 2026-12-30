@@ -23,6 +23,7 @@ public class PlayerHereMarker : MonoBehaviour
     private SpriteRenderer _dot;
     private Texture2D _dotTexture;
     private Sprite _dotSprite;
+    private Material _dotMaterial;
 
     private Transform _playerTransform;
     private Vector3 _playerBaseScale = Vector3.one;
@@ -62,18 +63,32 @@ public class PlayerHereMarker : MonoBehaviour
     private void OnDestroy()
     {
         RestorePlayer();
-        if (_wedgeMesh != null) Destroy(_wedgeMesh);
-        if (_wedgeMaterial != null) Destroy(_wedgeMaterial);
-        if (_dotSprite != null) Destroy(_dotSprite);
-        if (_dotTexture != null) Destroy(_dotTexture);
-        if (_wedge != null) Destroy(_wedge.gameObject);
-        if (_dot != null) Destroy(_dot.gameObject);
+        DestroyOwned(_wedgeMesh);
+        DestroyOwned(_wedgeMaterial);
+        DestroyOwned(_dotMaterial);
+        DestroyOwned(_dotSprite);
+        DestroyOwned(_dotTexture);
+        if (_wedge != null) DestroyOwned(_wedge.gameObject);
+        if (_dot != null) DestroyOwned(_dot.gameObject);
+    }
+
+    private static void DestroyOwned(Object owned)
+    {
+        if (owned == null) return;
+        if (Application.isPlaying) Destroy(owned);
+        else DestroyImmediate(owned);
+    }
+
+    private void OnEnable()
+    {
+        if (_compassOn) Input.compass.enabled = true;
     }
 
     private void OnDisable()
     {
         // Leaving the Map panel: put the chibi back so the next frame starts from a known state.
         RestorePlayer();
+        if (_compassOn) Input.compass.enabled = false;
     }
 
     private void LateUpdate()
@@ -175,7 +190,7 @@ public class PlayerHereMarker : MonoBehaviour
         _dot.sprite = _dotSprite;
         Shader onTop = Shader.Find("BabinikuGPS/SpriteOnTop");
         if (onTop != null)
-            _dot.sharedMaterial = new Material(onTop) { hideFlags = HideFlags.HideAndDontSave };
+            _dot.sharedMaterial = _dotMaterial = new Material(onTop) { hideFlags = HideFlags.HideAndDontSave };
         ApplySorting(_dot, "POI", 50);
         _dot.enabled = false;
     }

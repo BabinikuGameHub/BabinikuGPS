@@ -171,13 +171,7 @@ public class MapCameraController : MonoBehaviour
         _currentPitch = PitchForZoom(_renderZoom);
         _currentLookAhead = _lookAheadRatio;
 
-        _mapManager.OnInitialized += () =>
-        {
-            _isInitialized = true;
-            _referenceZoom = _mapManager.InitialZoom;
-            _tileZoom = _mapManager.AbsoluteZoom;
-            ApplyCameraFollowTransform();
-        };
+        _mapManager.OnInitialized += HandleMapInitialized;
 
         _isFollowingPlayer = true;
         _playerFollower = _playerCharacter != null ? _playerCharacter.GetComponent<PlayerLocationFollower>() : null;
@@ -188,6 +182,22 @@ public class MapCameraController : MonoBehaviour
     private void OnEnable()
     {
         ResetCameraPosition();
+    }
+
+    private void HandleMapInitialized()
+    {
+        _isInitialized = true;
+        _referenceZoom = _mapManager.InitialZoom;
+        _tileZoom = _mapManager.AbsoluteZoom;
+        ApplyCameraFollowTransform();
+    }
+
+    private void OnDestroy()
+    {
+        if (!ReferenceEquals(_mapManager, null))
+            _mapManager.OnInitialized -= HandleMapInitialized;
+        if (_locationProvider != null)
+            _locationProvider.OnLocationUpdated -= UpdateCurrentLocation;
     }
 
     public void Update()

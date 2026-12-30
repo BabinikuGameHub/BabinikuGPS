@@ -177,6 +177,15 @@ namespace Mapbox.Examples
             }
         }
 
+        private void OnDestroy()
+        {
+            // ReferenceEquals: the map may already be destroyed during teardown; its C# events still hold us.
+            if (ReferenceEquals(_map, null))
+                return;
+            _map.OnInitialized -= RefreshPOIPositions;
+            _map.OnUpdated -= RefreshPOIPositions;
+        }
+
         void Start()
         {
             // 맵이 실제로 움직였을 때만 POI 위치 갱신
@@ -539,8 +548,33 @@ namespace Mapbox.Examples
             return pins.ToArray();
         }
 
+        public const string GpsNotReadyMessage = "현재 위치를 확인할 수 없습니다. 위치 권한과 GPS를 확인한 뒤 다시 시도해 주세요.";
+
+        // Without a real fix the provider reports (0, 0), so a pin would land at Null Island and be saved there.
+        internal static bool TryGetPinLocation(out Vector2d location)
+        {
+            location = default;
+            LocationProviderFactory factory = LocationProviderFactory.Instance;
+            ILocationProvider provider = factory != null ? factory.DefaultLocationProvider : null;
+            if (provider == null || !provider.CurrentLocation.IsLocationServiceEnabled)
+                return false;
+
+            // 캐릭터가 서 있는 (필터링된) 위치에 핀을 꽂는다. 원본 GPS는 지터가 커서 캐릭터와 어긋남
+            PlayerLocationFollower follower = PlayerLocationFollower.Instance;
+            location = follower != null && follower.HasFix
+                ? follower.FilteredLocation
+                : provider.CurrentLocation.LatitudeLongitude;
+            return GpsFixLogic.IsValidCoordinate(location.x, location.y);
+        }
+
         public void CreatePOI(CharacterSO characterSO)
         {
+            if (!TryGetPinLocation(out Vector2d currentLocation))
+            {
+                GameManager.Instance.PopupMessage(GpsNotReadyMessage);
+                return;
+            }
+
             if (_remainingPin <= 0)
             {
                 GameManager.Instance.PopupMessage("이미 사용할 수 있는 PIN을 전부 소모했습니다");
@@ -572,11 +606,6 @@ namespace Mapbox.Examples
                     GameManager.Instance.PopupMessage(safety.KoreanMessage);
                 return;
             }
-
-            // 캐릭터가 서 있는 (필터링된) 위치에 핀을 꽂는다. 원본 GPS는 지터가 커서 캐릭터와 어긋남
-            Vector2d currentLocation = PlayerLocationFollower.Instance != null && PlayerLocationFollower.Instance.HasFix
-                ? PlayerLocationFollower.Instance.FilteredLocation
-                : LocationProviderFactory.Instance.DefaultLocationProvider.CurrentLocation.LatitudeLongitude;
 
             string claimedSpotId = string.Empty;
             string claimedSpotName = string.Empty;

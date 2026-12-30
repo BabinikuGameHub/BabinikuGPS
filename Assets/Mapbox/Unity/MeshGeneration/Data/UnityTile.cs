@@ -290,7 +290,11 @@ namespace Mapbox.Unity.MeshGeneration.Data
 				//reset image on null data
 				if (data == null)
 				{
-					MeshRenderer.material.mainTexture = null;
+					// .material would clone the per-tile material again and orphan the first clone.
+					if (MeshRenderer.sharedMaterial != null)
+					{
+						MeshRenderer.sharedMaterial.mainTexture = null;
+					}
 					return;
 				}
 
@@ -359,7 +363,10 @@ namespace Mapbox.Unity.MeshGeneration.Data
 
 		public void SetLoadingTexture(Texture2D texture)
 		{
-			MeshRenderer.material.mainTexture = texture;
+			if (MeshRenderer.sharedMaterial != null)
+			{
+				MeshRenderer.sharedMaterial.mainTexture = texture;
+			}
 		}
 
 		public Texture2D GetRasterData()
@@ -391,6 +398,13 @@ namespace Mapbox.Unity.MeshGeneration.Data
 			}
 		}
 
+		private static void DestroyOwned(UnityEngine.Object owned)
+		{
+			if (owned == null) return;
+			if (Application.isPlaying) Destroy(owned);
+			else DestroyImmediate(owned);
+		}
+
 		protected virtual void OnDestroy()
 		{
 			Cancel();
@@ -402,6 +416,9 @@ namespace Mapbox.Unity.MeshGeneration.Data
 			{
 				_rasterData.Destroy();
 			}
+			// Both are per-tile instances (see AbstractMapVisualizer.LoadTile and the MeshFilter getter).
+			DestroyOwned(_meshFilter != null ? _meshFilter.sharedMesh : null);
+			DestroyOwned(_meshRenderer != null ? _meshRenderer.sharedMaterial : null);
 		}
 	}
 }

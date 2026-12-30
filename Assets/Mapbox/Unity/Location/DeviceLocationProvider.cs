@@ -139,6 +139,23 @@ namespace Mapbox.Unity.Location
 #endif
 
 
+		// "Location is on" (isEnabledByUser) says nothing about this app's runtime permission.
+		internal static bool NeedsLocationPermission(bool hasPermission, bool serviceEnabledByUser)
+		{
+			return !hasPermission;
+		}
+
+		private void OnDisable()
+		{
+			// Leaving the Map tab kills the coroutine; clear the handle so OnEnable can start polling again.
+			if (_pollRoutine != null)
+			{
+				StopCoroutine(_pollRoutine);
+				_pollRoutine = null;
+			}
+			_locationService?.Stop();
+		}
+
 		protected virtual void Awake()
 		{
 #if UNITY_EDITOR
@@ -228,7 +245,7 @@ namespace Mapbox.Unity.Location
 
 			//request runtime fine/coarse location permission on Android if not yet allowed
 #if UNITY_ANDROID
-			if (!HasAndroidLocationPermission() && !_locationService.isEnabledByUser)
+			if (NeedsLocationPermission(HasAndroidLocationPermission(), _locationService.isEnabledByUser))
 			{
 				RequestAndroidLocationPermission();
 				//wait for user to allow or deny

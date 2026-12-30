@@ -94,7 +94,7 @@ namespace Mapbox.Unity
 						OnTokenValidation(response.Status);
 					}
 
-					if (response.Status != MapboxTokenStatus.TokenValid
+					if (ShouldDiscardToken(response.HasError, response.Status)
 					   && throwExecptions)
 					{
 						configuration.AccessToken = string.Empty;
@@ -111,6 +111,12 @@ namespace Mapbox.Unity
 			}
 		}
 
+
+		// BabinikuGPS: an offline launch is a transport error, not a bad token. Keep the token for later.
+		internal static bool ShouldDiscardToken(bool hasError, MapboxTokenStatus status)
+		{
+			return !hasError && status != MapboxTokenStatus.TokenValid;
+		}
 
 		public void ClearAllCacheFiles()
 		{

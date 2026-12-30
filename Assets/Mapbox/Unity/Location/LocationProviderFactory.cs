@@ -128,7 +128,8 @@ namespace Mapbox.Unity.Location
 			}
 			Instance = this;
 
-			if (_dontDestroyOnLoad)
+			// BabinikuGPS: Unity only keeps root objects; on a nested one the call just logs a warning.
+			if (_dontDestroyOnLoad && transform.parent == null)
 			{
 				DontDestroyOnLoad(gameObject);
 			}

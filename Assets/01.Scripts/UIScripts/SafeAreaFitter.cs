@@ -6,12 +6,16 @@ using UnityEngine.SceneManagement;
 /// Keeps its RectTransform inside Screen.safeArea (status bar, camera cutout, gesture bar) and follows
 /// fold/unfold and resolution changes. MainScene gets a safe-area root under MainCanvus at load time.
 /// </summary>
+[ExecuteAlways]
 [RequireComponent(typeof(RectTransform))]
 public class SafeAreaFitter : MonoBehaviour
 {
     public const string RootName = "SafeAreaRoot";
     private const string MainCanvasName = "MainCanvus";
     private const string FullBleedName = "RedFrame";
+
+    // Replaced by tests; batchmode reports no insets.
+    internal static System.Func<Rect> ReadSafeArea = () => Screen.safeArea;
 
     private Rect _area;
     private int _width;
@@ -78,7 +82,7 @@ public class SafeAreaFitter : MonoBehaviour
 
     private void Refresh()
     {
-        Rect area = Screen.safeArea;
+        Rect area = ReadSafeArea();
         if (area == _area && Screen.width == _width && Screen.height == _height)
             return;
         _area = area;

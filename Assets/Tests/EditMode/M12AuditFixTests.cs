@@ -170,6 +170,46 @@ namespace BabinikuGPS.Tests.EditMode
             Assert.IsNull(Get(provider, "_pollRoutine"), "OnEnable must be able to restart polling");
         }
 
+        [Test]
+        public void F03_FallbackProviderRestartsWhenLocationBecomesAvailable()
+        {
+            Component other = SetUpLocationProvider(false, 0, 0);
+            Component provider = Add("Mapbox.Unity.Location.DeviceLocationProvider");
+            object factory = SquadHarness.RuntimeType("Mapbox.Unity.Location.LocationProviderFactory")
+                .GetProperty("Instance").GetValue(null);
+
+            // Another provider is selected, so polling ends before its first yield.
+            Call(provider, "OnEnable");
+            Assert.IsNull(Get(provider, "_pollRoutine"), "a finished routine leaves no handle");
+
+            Set(factory, "_defaultLocationProvider", provider);
+            Set(provider, "_isLocationAvailable", (Func<bool>)(() => false));
+            Set(provider, "_nextRestartTime", 0f);
+            Call(provider, "Update");
+            Assert.IsNull(Get(provider, "_pollRoutine"), "stays idle while location is off");
+
+            Set(provider, "_isLocationAvailable", (Func<bool>)(() => true));
+            Set(provider, "_nextRestartTime", 0f); // the re-check interval has passed
+            Call(provider, "Update");
+            Assert.IsNotNull(Get(provider, "_pollRoutine"), "polls again without being disabled");
+        }
+
+        [Test]
+        public void F04_NestedLocationFactoryDoesNotCallDontDestroyOnLoad()
+        {
+            Component editorProvider = Add("Mapbox.Unity.Location.DeviceLocationProviderAndroidNative");
+            Type type = SquadHarness.RuntimeType("Mapbox.Unity.Location.LocationProviderFactory");
+            SetStatic(type, "_instance", null);
+            GameObject child = New("M12.NestedFactory");
+            child.transform.SetParent(New("M12.FactoryParent").transform);
+            Component factory = child.AddComponent(type);
+            Set(factory, "_editorLocationProvider", editorProvider);
+            Set(factory, "_dontDestroyOnLoad", true);
+
+            // DontDestroyOnLoad throws in Edit Mode, so reaching it at all fails here.
+            Assert.DoesNotThrow(() => Call(factory, "Awake"));
+        }
+
         // ---- F-04 ----------------------------------------------------------------------------------------------
 
         [Test]
@@ -383,6 +423,21 @@ namespace BabinikuGPS.Tests.EditMode
             ScrollRect scroll = card.GetComponentInChildren<ScrollRect>();
             Assert.IsNotNull(scroll);
             Assert.AreEqual("Body", scroll.content.name);
+        }
+
+        [Test]
+        public void F09_ConsentSafeAreaKeepsItsInsetsAfterBuild()
+        {
+            Type type = SquadHarness.RuntimeType("SafeAreaFitter");
+            SetStatic(type, "ReadSafeArea",
+                (Func<Rect>)(() => new Rect(0f, Screen.height * 0.05f, Screen.width, Screen.height * 0.9f)));
+            Component gate = Add("ConsentGate");
+
+            Call(gate, "BuildUi");
+
+            RectTransform safe = gate.GetComponentsInChildren<RectTransform>().Single(r => r.name == "SafeArea");
+            Assert.AreEqual(0.05f, safe.anchorMin.y, 0.001f);
+            Assert.AreEqual(0.95f, safe.anchorMax.y, 0.001f);
         }
 
         // ---- F-14 ----------------------------------------------------------------------------------------------

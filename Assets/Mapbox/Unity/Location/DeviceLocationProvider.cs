@@ -73,6 +73,11 @@ namespace Mapbox.Unity.Location
 
 		private IMapboxLocationService _locationService;
 		private Coroutine _pollRoutine;
+		private bool _pollFinished;
+		private float _nextRestartTime;
+		private const float RestartDelaySeconds = 5f;
+		// Replaced by tests; the Editor has no location service to switch on.
+		internal Func<bool> _isLocationAvailable;
 		private double _lastLocationTimestamp;
 		private WaitForSeconds _wait1sec;
 		private WaitForSeconds _waitUpdateTime;
@@ -156,6 +161,69 @@ namespace Mapbox.Unity.Location
 			_locationService?.Stop();
 		}
 
+		private void StartPolling()
+		{
+			if (_pollRoutine != null)
+			{
+				return;
+			}
+			_pollFinished = false;
+			Coroutine routine = StartCoroutine(RunPolling());
+			// A routine that ends before its first yield has already finished here.
+			_pollRoutine = _pollFinished ? null : routine;
+		}
+
+		// BabinikuGPS: every way out of the poll routine must free the handle, or polling can never restart.
+		private IEnumerator RunPolling()
+		{
+			try
+			{
+				IEnumerator poll = PollLocationRoutine();
+				while (poll.MoveNext())
+				{
+					yield return poll.Current;
+				}
+			}
+			finally
+			{
+				_pollFinished = true;
+				_pollRoutine = null;
+				_nextRestartTime = Time.realtimeSinceStartup + RestartDelaySeconds;
+			}
+		}
+
+		// Polling gives up when location is off, times out or fails; resume once it can work, without a tab switch.
+		private void Update()
+		{
+			if (_pollRoutine != null || Time.realtimeSinceStartup < _nextRestartTime)
+			{
+				return;
+			}
+			_nextRestartTime = Time.realtimeSinceStartup + RestartDelaySeconds;
+
+			LocationProviderFactory factory = LocationProviderFactory.Instance;
+			if (factory != null && factory.DefaultLocationProvider != null && !this.Equals(factory.DefaultLocationProvider))
+			{
+				return;
+			}
+			if (_isLocationAvailable != null ? _isLocationAvailable() : IsLocationAvailable())
+			{
+				StartPolling();
+			}
+		}
+
+		// Never true without permission, so a restart cannot re-open the permission dialog.
+		private bool IsLocationAvailable()
+		{
+#if UNITY_ANDROID
+			if (!HasAndroidLocationPermission())
+			{
+				return false;
+			}
+#endif
+			return _locationService != null && _locationService.isEnabledByUser;
+		}
+
 		protected virtual void Awake()
 		{
 #if UNITY_EDITOR
@@ -185,10 +253,7 @@ namespace Mapbox.Unity.Location
 
 			_lastPositions = new CircularBuffer<Vector2d>(_maxLastPositions);
 
-			if (_pollRoutine == null)
-			{
-				_pollRoutine = StartCoroutine(PollLocationRoutine());
-			}
+			StartPolling();
 		}
 
         private void OnEnable()
@@ -202,10 +267,7 @@ namespace Mapbox.Unity.Location
 
             _lastPositions = new CircularBuffer<Vector2d>(_maxLastPositions);
 
-            if (_pollRoutine == null)
-            {
-                _pollRoutine = StartCoroutine(PollLocationRoutine());
-            }
+            StartPolling();
         }
 
 

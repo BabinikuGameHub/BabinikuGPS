@@ -58,9 +58,11 @@ public class ConsentGate : MonoBehaviour
         GameObject backdrop = UiStyleHelper.CreatePanel("Backdrop", canvasGo.transform, new Color(0.07f, 0.09f, 0.14f, 1f));
         Stretch(backdrop.GetComponent<RectTransform>(), 0f, 0f, 1f, 1f);
 
-        GameObject safeArea = new GameObject("SafeArea", typeof(RectTransform), typeof(SafeAreaFitter));
+        GameObject safeArea = new GameObject("SafeArea", typeof(RectTransform));
         safeArea.transform.SetParent(backdrop.transform, false);
         Stretch(safeArea.GetComponent<RectTransform>(), 0f, 0f, 1f, 1f);
+        // Added last: its OnEnable applies the insets, which Stretch would overwrite.
+        safeArea.AddComponent<SafeAreaFitter>();
 
         // Fixed width, centred: Expand guarantees a canvas at least 1080 wide.
         GameObject card = UiStyleHelper.CreatePanel("Card", safeArea.transform, new Color(0.13f, 0.17f, 0.26f, 1f));

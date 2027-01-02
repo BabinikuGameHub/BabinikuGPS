@@ -42,6 +42,8 @@
 		private bool _lastPublishedPinQualified;
 		private long _acceptedEpochNanos;
 		private long _acceptedCaptureNanos;
+		private long _filterAcceptedEpochNanos;
+		private long _filterAcceptedCaptureNanos;
 		private bool _hasUsableCoarseFix;
 
 		internal NativeLocationWaitReason WaitReason => _waitReason;
@@ -118,10 +120,24 @@
 			}
 		}
 
+		internal void SetLastFilterCaptureNanos(long epochNanos, long captureNanos)
+		{
+			if (epochNanos <= 0L || captureNanos <= 0L)
+				return;
+
+			if (epochNanos != _filterAcceptedEpochNanos || captureNanos > _filterAcceptedCaptureNanos)
+			{
+				_filterAcceptedEpochNanos = epochNanos;
+				_filterAcceptedCaptureNanos = captureNanos;
+			}
+		}
+
 		internal void ResetAcceptedPinCapture()
 		{
 			_acceptedEpochNanos = 0L;
 			_acceptedCaptureNanos = 0L;
+			_filterAcceptedEpochNanos = 0L;
+			_filterAcceptedCaptureNanos = 0L;
 		}
 
 		private void shutdown()
@@ -551,9 +567,11 @@
 				? snapshot.NetworkFix
 				: default;
 
-			long minAllowedCapture = snapshot.BindingEpochNanos == _acceptedEpochNanos
-				? _acceptedCaptureNanos
-				: 0L;
+			long minAllowedCapture = 0L;
+			if (snapshot.BindingEpochNanos == _acceptedEpochNanos && _acceptedCaptureNanos > minAllowedCapture)
+				minAllowedCapture = _acceptedCaptureNanos;
+			if (snapshot.BindingEpochNanos == _filterAcceptedEpochNanos && _filterAcceptedCaptureNanos > minAllowedCapture)
+				minAllowedCapture = _filterAcceptedCaptureNanos;
 
 			bool hasCandidate = GpsFixLogic.SelectBestPreciseCandidate(
 				gps,
@@ -692,6 +710,7 @@
 			private AndroidJavaObject _activityContext;
 			private AndroidJavaObject _gpsInstance;
 			private AndroidJavaObject _sensorInstance;
+			private bool _sensorsRunning;
 
 			public static long GetSystemElapsedRealtimeNanos()
 			{
@@ -733,11 +752,24 @@
 					{
 						using AndroidJavaClass androidSensors = new AndroidJavaClass("com.mapbox.android.unity.AndroidSensors");
 						_sensorInstance = androidSensors.CallStatic<AndroidJavaObject>("instance", _activityContext);
-						_sensorInstance?.Call("startSensorListeners");
 					}
 					catch (Exception)
 					{
 						Debug.LogWarning("[DeviceLocationProviderAndroidNative] Sensor listener init failed.");
+					}
+				}
+
+				if (_sensorInstance != null && !_sensorsRunning)
+				{
+					try
+					{
+						_sensorInstance.Call("startSensorListeners");
+						_sensorsRunning = true;
+					}
+					catch (Exception)
+					{
+						_sensorsRunning = false;
+						Debug.LogWarning("[DeviceLocationProviderAndroidNative] Sensor listener start failed.");
 					}
 				}
 
@@ -868,11 +900,13 @@
 
 			public void StopSensorListeners()
 			{
+				_sensorsRunning = false;
 				_sensorInstance?.Call("stopSensorListeners");
 			}
 
 			public void Dispose()
 			{
+				_sensorsRunning = false;
 				_gpsInstance?.Dispose();
 				_gpsInstance = null;
 				_sensorInstance?.Dispose();

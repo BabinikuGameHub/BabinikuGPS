@@ -45,6 +45,8 @@ public class PlayerLocationFollower : MonoBehaviour
     long _committedEpochNanos;
     long _acceptedPinCaptureNanos;
     double _acceptedPinCaptureSeconds;
+    long _lastProcessedEpochNanos;
+    long _lastProcessedCaptureNanos;
     long _lastDisplayCaptureNanos;
     float _lastDisplayAccuracyMeters;
 
@@ -226,6 +228,8 @@ public class PlayerLocationFollower : MonoBehaviour
                 _committedEpochNanos = 0L;
                 _acceptedPinCaptureNanos = 0L;
                 _acceptedPinCaptureSeconds = 0.0;
+                _lastProcessedEpochNanos = 0L;
+                _lastProcessedCaptureNanos = 0L;
                 _filter.Reset();
             }
             _lastDisplayMode = LocationPrecisionMode.Approximate;
@@ -270,6 +274,8 @@ public class PlayerLocationFollower : MonoBehaviour
             _committedEpochNanos = 0L;
             _acceptedPinCaptureNanos = 0L;
             _acceptedPinCaptureSeconds = 0.0;
+            _lastProcessedEpochNanos = 0L;
+            _lastProcessedCaptureNanos = 0L;
             _lastDisplayCaptureNanos = 0L;
             _lastDisplayAccuracyMeters = 0f;
             _filter.Reset();
@@ -314,6 +320,15 @@ public class PlayerLocationFollower : MonoBehaviour
             if (location.AndroidFixElapsedRealtimeNanos <= _lastDisplayCaptureNanos)
                 return;
 
+            // Process each (epoch, capture) once, whether accepted or rejected, so repeated polls
+            // cannot increment _rejectedCount and defeat outlier filtering.
+            if (location.AndroidTrackingEpochNanos == _lastProcessedEpochNanos
+                && location.AndroidFixElapsedRealtimeNanos <= _lastProcessedCaptureNanos)
+                return;
+
+            _lastProcessedEpochNanos = location.AndroidTrackingEpochNanos;
+            _lastProcessedCaptureNanos = location.AndroidFixElapsedRealtimeNanos;
+
             double displaySeconds = location.AndroidFixElapsedRealtimeNanos / (double)NativeLocationConstants.NanosPerSecond;
             if (_filter.ProcessSample(
                     location.LatitudeLongitude.x,
@@ -335,6 +350,7 @@ public class PlayerLocationFollower : MonoBehaviour
                 _hasFix = true;
                 _lastDisplayCaptureNanos = location.AndroidFixElapsedRealtimeNanos;
                 _lastDisplayAccuracyMeters = location.Accuracy;
+                nativeProvider.SetLastFilterCaptureNanos(location.AndroidTrackingEpochNanos, location.AndroidFixElapsedRealtimeNanos);
             }
             return;
         }
@@ -344,6 +360,13 @@ public class PlayerLocationFollower : MonoBehaviour
 
         if (!isNewEpoch && location.AndroidFixElapsedRealtimeNanos == _acceptedPinCaptureNanos)
             return;
+
+        if (location.AndroidTrackingEpochNanos == _lastProcessedEpochNanos
+            && location.AndroidFixElapsedRealtimeNanos <= _lastProcessedCaptureNanos)
+            return;
+
+        _lastProcessedEpochNanos = location.AndroidTrackingEpochNanos;
+        _lastProcessedCaptureNanos = location.AndroidFixElapsedRealtimeNanos;
 
         bool isLongGap = _hasSettledPreciseFix
             && (captureSeconds - _acceptedPinCaptureSeconds) > _maxRejectSeconds;
@@ -382,6 +405,7 @@ public class PlayerLocationFollower : MonoBehaviour
         _lastDisplayAccuracyMeters = location.Accuracy;
 
         nativeProvider.SetAcceptedPinCaptureNanos(_committedEpochNanos, _acceptedPinCaptureNanos);
+        nativeProvider.SetLastFilterCaptureNanos(_committedEpochNanos, _acceptedPinCaptureNanos);
     }
 
     private void LateUpdate()

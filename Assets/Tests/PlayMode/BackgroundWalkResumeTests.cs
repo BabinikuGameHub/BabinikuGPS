@@ -4,6 +4,7 @@ using System.IO;
 using System.Reflection;
 using BabinikuGPS.Core;
 using NUnit.Framework;
+using TMPro;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -101,18 +102,22 @@ namespace BabinikuGPS.Tests.PlayMode
         }
 
         [Test]
-        public void ResumeAfter200sWalk_SnapsToB300mEast_AndRefusesEarlyTap()
+        public void ResumeAfter200sWalk_ActiveProvider_SnapsToB300mEast_AndRefusesEarlyTap()
         {
             _adapter.ServiceAvailable = true;
             _adapter.Permissions = new NativeLocationPermissionSnapshot(true, true);
+            _provider.gameObject.SetActive(true);
             _adapter.DeliverFix(isGps: true, BaseLat, BaseLon, 12f, _nowNanos);
             TickAndFeed();
             Assert.IsTrue(TryGetPin(out _, out _));
 
             // Pause & advance injected Android clock by 200 s while Unity barely advances
             Call(_provider, "OnApplicationPause", true);
+            Assert.AreEqual(0, _adapter.ActiveListenerCount, "pause must unregister all listeners");
+            Assert.IsFalse(_adapter.SensorsActive, "pause must stop sensors");
+
             _nowNanos += 200L * NanosPerSec;
-            Call(_provider, "StartTracking");
+            Call(_provider, "OnApplicationPause", false);
 
             // Early tap before any new fix -> refused with waiting copy
             Assert.IsFalse(TryGetPin(out _, out string earlyRefusal));
@@ -121,6 +126,8 @@ namespace BabinikuGPS.Tests.PlayMode
             // Deliver cached A (pre-epoch) -> still cannot pin
             _adapter.DeliverFix(isGps: true, BaseLat, BaseLon, 12f, _nowNanos - 200L * NanosPerSec);
             TickAndFeed();
+            Assert.IsTrue(_adapter.SensorsActive, "sensors must restart after resume");
+            Assert.GreaterOrEqual(_adapter.SensorStartCount, 2, "sensors must be started again on resume");
             Assert.IsFalse(TryGetPin(out _, out _));
 
             // Deliver B (300 m east at 37.5° lat, 12 m accuracy, stationary speed)
@@ -138,9 +145,132 @@ namespace BabinikuGPS.Tests.PlayMode
         }
 
         [Test]
+        public void RepeatedRejectedOutlierFix_DoesNotDefeatFilter()
+        {
+            _adapter.ServiceAvailable = true;
+            _adapter.Permissions = new NativeLocationPermissionSnapshot(true, true);
+            _adapter.DeliverFix(isGps: true, BaseLat, BaseLon, 12f, _nowNanos);
+            TickAndFeed();
+
+            // 200 m jump with only 3 s elapsed -> too fast (> 15 m/s) -> rejected once
+            double dLon200m = 200.0 / (111320.0 * Math.Cos(BaseLat * Math.PI / 180.0));
+            _nowNanos += 3L * NanosPerSec;
+            _adapter.DeliverFix(isGps: true, BaseLat, BaseLon + dLon200m, 12f, _nowNanos);
+
+            for (int i = 0; i < 8; i++)
+            {
+                TickAndFeed();
+            }
+
+            object filter = Get(_follower, "_filter");
+            Assert.AreEqual(1, (int)GetProp(filter, "RejectedCount"), "repeated polls of one rejected fix must be processed once");
+            object filtered = GetProp(_follower, "FilteredLocation");
+            Assert.AreEqual(BaseLon, (double)filtered.GetType().GetField("y").GetValue(filtered), 1e-6);
+        }
+
+        [Test]
+        public void RepeatedDegraded150mFix_DoesNotDefeatFilter()
+        {
+            _adapter.ServiceAvailable = true;
+            _adapter.Permissions = new NativeLocationPermissionSnapshot(true, true);
+            _adapter.DeliverFix(isGps: true, BaseLat, BaseLon, 12f, _nowNanos);
+            TickAndFeed();
+
+            // 150 m accuracy display fix after recent 12 m fix -> rejected once, repeats ignored
+            double dLon40m = 40.0 / (111320.0 * Math.Cos(BaseLat * Math.PI / 180.0));
+            _nowNanos += 2L * NanosPerSec;
+            _adapter.DeliverFix(isGps: false, BaseLat, BaseLon + dLon40m, 150f, _nowNanos);
+            _adapter.GpsFix = default;
+
+            for (int i = 0; i < 8; i++)
+            {
+                TickAndFeed();
+            }
+
+            object filter = Get(_follower, "_filter");
+            Assert.AreEqual(1, (int)GetProp(filter, "RejectedCount"), "repeated polls of a 150 m degraded fix must be processed once");
+            object filtered = GetProp(_follower, "FilteredLocation");
+            Assert.AreEqual(BaseLon, (double)filtered.GetType().GetField("y").GetValue(filtered), 1e-6);
+        }
+
+        [Test]
+        public void LateNetworkFixAfterDisplayAdvance_DroppedCleanlyBeforeArbitration()
+        {
+            _adapter.ServiceAvailable = true;
+            _adapter.Permissions = new NativeLocationPermissionSnapshot(true, true);
+
+            // 101 s: pin-qualified GPS accepted
+            _nowNanos = 101L * NanosPerSec;
+            _adapter.DeliverFix(isGps: true, BaseLat, BaseLon, 12f, _nowNanos);
+            TickAndFeed();
+
+            // 102 s: current-epoch display GPS (45 m, 1 m east) advances the filter clock
+            double dLon1m = 1.0 / (111320.0 * Math.Cos(BaseLat * Math.PI / 180.0));
+            _nowNanos = 102L * NanosPerSec;
+            _adapter.DeliverFix(isGps: true, BaseLat, BaseLon + dLon1m, 45f, _nowNanos);
+            TickAndFeed();
+
+            // 101.5 s: late 12 m network fix arrives after 102 s display fix -> dropped BEFORE arbitration
+            double dLon10m = 10.0 / (111320.0 * Math.Cos(BaseLat * Math.PI / 180.0));
+            _nowNanos = 102_500_000_000L;
+            _adapter.DeliverFix(isGps: false, BaseLat, BaseLon + dLon10m, 12f, 101_500_000_000L);
+            _adapter.GpsFix = default;
+            TickAndFeed();
+
+            object filter = Get(_follower, "_filter");
+            Assert.AreEqual(0, (int)GetProp(filter, "RejectedCount"), "late fix must be dropped cleanly, not rejected as too fast");
+            object loc = Get(_provider, "_currentLocation");
+            Assert.IsFalse((bool)Get(loc, "IsLocationUpdated"), "late fix must not publish as an update");
+        }
+
+        [Test]
+        public void SameEpochLongGap_SnapsThroughFollower()
+        {
+            _adapter.ServiceAvailable = true;
+            _adapter.Permissions = new NativeLocationPermissionSnapshot(true, true);
+            _adapter.DeliverFix(isGps: true, BaseLat, BaseLon, 12f, _nowNanos);
+            TickAndFeed();
+
+            double dLon300m = 300.0 / (111320.0 * Math.Cos(BaseLat * Math.PI / 180.0));
+            _nowNanos += 200L * NanosPerSec;
+            _adapter.DeliverFix(isGps: true, BaseLat, BaseLon + dLon300m, 12f, _nowNanos);
+            TickAndFeed();
+
+            object filtered = GetProp(_follower, "FilteredLocation");
+            double err = GeoTriangleMath.HaversineMeters(
+                BaseLat, BaseLon + dLon300m,
+                (double)filtered.GetType().GetField("x").GetValue(filtered),
+                (double)filtered.GetType().GetField("y").GetValue(filtered));
+            Assert.LessOrEqual(err, 1.0, "same-epoch >10s gap must snap through follower");
+        }
+
+        [Test]
+        public void ApproximateWithLocationOff_ShowsDisabledBannerAndNotReadyMessage()
+        {
+            _adapter.ServiceAvailable = false;
+            _adapter.Permissions = new NativeLocationPermissionSnapshot(false, true);
+            Call(_provider, "TickOnce");
+
+            Assert.IsFalse(TryGetPin(out _, out string refusal));
+            Assert.AreEqual("현재 위치를 확인할 수 없습니다. 위치 권한과 GPS를 확인한 뒤 다시 시도해 주세요.", refusal);
+
+            Type hudType = RuntimeType("MapHudController");
+            GameObject hudGo = NewGo("TestHud");
+            hudGo.SetActive(false);
+            Component hud = hudGo.AddComponent(hudType);
+            GameObject banner = NewGo("Banner");
+            TextMeshProUGUI text = NewGo("BannerText").AddComponent<TextMeshProUGUI>();
+            Set(hud, "_gpsBannerGo", banner);
+            Set(hud, "_gpsBannerText", text);
+
+            Call(hud, "UpdateGpsBanner", true);
+            Assert.IsTrue(banner.activeSelf);
+            Assert.AreEqual("위치 서비스/권한이 꺼져 있습니다 (기기 설정에서 위치 허용 필요)", text.text);
+        }
+
+        [Test]
         public void FreshNativeFix_HidesAgeWhenAndroidClockFarAheadOfUnity()
         {
-            // Android elapsed clock is 100,000 s ahead of Unity's realtimeSinceStartupAsDouble.
             _nowNanos = 100_000L * NanosPerSec;
             _adapter.ServiceAvailable = true;
             _adapter.Permissions = new NativeLocationPermissionSnapshot(true, true);
@@ -157,20 +287,32 @@ namespace BabinikuGPS.Tests.PlayMode
         {
             _adapter.ServiceAvailable = true;
             _adapter.Permissions = new NativeLocationPermissionSnapshot(true, true);
+            _provider.gameObject.SetActive(true);
             _adapter.DeliverFix(isGps: true, BaseLat, BaseLon, 12f, _nowNanos);
             TickAndFeed();
 
+            double dLon12m = 12.0 / (111320.0 * Math.Cos(BaseLat * Math.PI / 180.0));
             for (int i = 0; i < 3; i++)
             {
                 Call(_provider, "OnApplicationPause", true);
-                Assert.AreEqual(0, _adapter.RegisteredMask);
+                Assert.AreEqual(0, _adapter.ActiveListenerCount);
                 _nowNanos += 2L * NanosPerSec;
                 Call(_provider, "OnApplicationPause", false);
-                _adapter.DeliverFix(isGps: true, BaseLat + 0.00001, BaseLon, 25f, _nowNanos);
+                _adapter.DeliverFix(isGps: true, BaseLat, BaseLon + dLon12m, 25f, _nowNanos);
                 TickAndFeed();
                 Assert.AreEqual(NativeLocationConstants.ProviderBitNetwork | NativeLocationConstants.ProviderBitGps, _adapter.RegisteredMask);
+                Assert.AreEqual(2, _adapter.ActiveListenerCount, "must hold exactly 1 network + 1 gps listener");
+                Assert.IsTrue(_adapter.SensorsActive);
             }
-            Assert.AreEqual(1, _adapter.ActiveListenerInstances);
+
+            // 12 m offset with 25 m accuracy blends (0.4 -> 4.8 m on first cycle), must not snap to full 12 m
+            object filtered = GetProp(_follower, "FilteredLocation");
+            double dist = GeoTriangleMath.HaversineMeters(
+                BaseLat, BaseLon,
+                (double)filtered.GetType().GetField("x").GetValue(filtered),
+                (double)filtered.GetType().GetField("y").GetValue(filtered));
+            Assert.Greater(dist, 4.0);
+            Assert.Less(dist, 11.5);
         }
 
         [Test]
@@ -297,7 +439,10 @@ namespace BabinikuGPS.Tests.PlayMode
             public int BoundPrecisionMode;
             public bool GnssRegistered;
             public float LastRequestedMinDistance = -1f;
-            public int ActiveListenerInstances;
+            public int ActiveListenerCount;
+            public bool SensorsActive;
+            public int SensorStartCount;
+            public int SensorStopCount;
             public NativeFixSample NetworkFix;
             public NativeFixSample GpsFix;
 
@@ -311,7 +456,17 @@ namespace BabinikuGPS.Tests.PlayMode
             }
 
             public bool EnsureActivity() => true;
-            public bool EnsureInstances() => true;
+
+            public bool EnsureInstances()
+            {
+                if (!SensorsActive)
+                {
+                    SensorsActive = true;
+                    SensorStartCount++;
+                }
+                return true;
+            }
+
             public NativeLocationPermissionSnapshot ReadPermissions() => Permissions;
             public void RequestPermissions(string[] permissions, Action onComplete) => onComplete?.Invoke();
 
@@ -327,12 +482,26 @@ namespace BabinikuGPS.Tests.PlayMode
                 int eligible = Permissions.Mode == LocationPrecisionMode.Approximate
                     ? NativeLocationConstants.ProviderBitNetwork
                     : NativeLocationConstants.ProviderBitNetwork | NativeLocationConstants.ProviderBitGps;
-                if (RegisteredMask == 0 || BoundPrecisionMode != mode)
+
+                if (BoundPrecisionMode != mode)
                 {
+                    StopLocationListeners();
                     EpochNanos = _now();
-                    ActiveListenerInstances = 1;
                 }
-                RegisteredMask = eligible;
+
+                if ((eligible & NativeLocationConstants.ProviderBitNetwork) != 0 && (RegisteredMask & NativeLocationConstants.ProviderBitNetwork) == 0)
+                {
+                    RegisteredMask |= NativeLocationConstants.ProviderBitNetwork;
+                    ActiveListenerCount++;
+                }
+                if ((eligible & NativeLocationConstants.ProviderBitGps) != 0 && (RegisteredMask & NativeLocationConstants.ProviderBitGps) == 0)
+                {
+                    RegisteredMask |= NativeLocationConstants.ProviderBitGps;
+                    ActiveListenerCount++;
+                }
+                if (EpochNanos <= 0L)
+                    EpochNanos = _now();
+
                 BoundPrecisionMode = mode;
                 GnssRegistered = Permissions.Mode == LocationPrecisionMode.Precise;
                 return RegisteredMask;
@@ -354,14 +523,25 @@ namespace BabinikuGPS.Tests.PlayMode
 
             public void StopLocationListeners()
             {
+                if ((RegisteredMask & NativeLocationConstants.ProviderBitNetwork) != 0)
+                    ActiveListenerCount--;
+                if ((RegisteredMask & NativeLocationConstants.ProviderBitGps) != 0)
+                    ActiveListenerCount--;
+                if (ActiveListenerCount < 0)
+                    ActiveListenerCount = 0;
                 RegisteredMask = 0;
                 EpochNanos = 0L;
                 BoundPrecisionMode = 0;
                 GnssRegistered = false;
-                ActiveListenerInstances = 0;
             }
 
-            public void StopSensorListeners() { }
+            public void StopSensorListeners()
+            {
+                if (SensorsActive)
+                    SensorStopCount++;
+                SensorsActive = false;
+            }
+
             public void Dispose() { }
         }
     }

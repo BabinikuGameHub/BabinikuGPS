@@ -580,6 +580,15 @@ namespace Mapbox.Examples
 
                 if (mode == LocationPrecisionMode.Approximate)
                 {
+                    if (!nativeProvider.CurrentLocation.IsLocationServiceEnabled
+                        && (nativeProvider.WaitReason == NativeLocationWaitReason.ServiceOff
+                            || nativeProvider.WaitReason == NativeLocationWaitReason.PermissionDenied
+                            || !nativeProvider.CurrentLocation.IsLocationServiceInitializing))
+                    {
+                        refusalMessage = GpsNotReadyMessage;
+                        return false;
+                    }
+
                     refusalMessage = nativeProvider.IsUsableCoarseAtNow()
                         ? ApproximateInUseMessage
                         : ApproximateWaitingMessage;
@@ -624,6 +633,11 @@ namespace Mapbox.Examples
             }
 
 #if UNITY_ANDROID && !UNITY_EDITOR
+            if (!provider.CurrentLocation.IsLocationServiceEnabled)
+            {
+                refusalMessage = GpsNotReadyMessage;
+                return false;
+            }
             bool hasFine = UnityEngine.Android.Permission.HasUserAuthorizedPermission(LocationPermissionFlow.FineLocationPermission);
             bool hasCoarse = UnityEngine.Android.Permission.HasUserAuthorizedPermission(LocationPermissionFlow.CoarseLocationPermission);
             LocationPrecisionMode fallbackMode = LocationPermissionFlow.GetPrecisionMode(hasFine, hasCoarse);

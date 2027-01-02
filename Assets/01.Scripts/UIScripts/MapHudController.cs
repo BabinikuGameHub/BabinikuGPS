@@ -689,7 +689,11 @@ public class MapHudController : MonoBehaviour
         if (nativeProvider != null)
         {
             LocationPrecisionMode mode = nativeProvider.ReadLivePermissions().Mode;
-            if (mode == LocationPrecisionMode.Denied)
+            bool nativeServiceAvailable = nativeProvider.CurrentLocation.IsLocationServiceEnabled
+                || (nativeProvider.WaitReason != NativeLocationWaitReason.PermissionDenied
+                    && nativeProvider.WaitReason != NativeLocationWaitReason.ServiceOff);
+
+            if (mode == LocationPrecisionMode.Denied || !locationEnabled || !nativeServiceAvailable)
             {
                 locationEnabled = false;
             }
@@ -711,9 +715,7 @@ public class MapHudController : MonoBehaviour
             }
             else
             {
-                locationEnabled = nativeProvider.CurrentLocation.IsLocationServiceEnabled
-                    || (nativeProvider.WaitReason != NativeLocationWaitReason.PermissionDenied
-                        && nativeProvider.WaitReason != NativeLocationWaitReason.ServiceOff);
+                locationEnabled = nativeServiceAvailable;
 
                 bool isPinReady = nativeProvider.IsPinQualifiedAtNow()
                     && follower != null

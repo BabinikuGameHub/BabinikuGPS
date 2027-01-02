@@ -2,57 +2,60 @@
 {
 	using UnityEngine;
 	using System.Collections;
-	using System.Globalization;
 	using System;
-	using System.IO;
-	using System.Text;
+	using BabinikuGPS.Core;
 	using Mapbox.Utils;
 
 	public class DeviceLocationProviderAndroidNative : AbstractLocationProvider, IDisposable
 	{
-
-
 		/// <summary>
-		/// The minimum distance (measured in meters) a device must move laterally before location is updated. 
-		/// https://developer.android.com/reference/android/location/LocationManager.html#requestLocationUpdates(java.lang.String,%20long,%20float,%20android.location.LocationListener)
+		/// The minimum distance (measured in meters) a device must move laterally before location is updated.
+		/// Native Android registrations always request 0 m so the filter's 1.5 m deadband owns stationary jitter
+		/// and a weak first fix cannot suppress a later accurate stationary fix.
 		/// </summary>
 		[SerializeField]
 		[Tooltip("The minimum distance (measured in meters) a device must move laterally before location is updated. Higher values like 500 imply less overhead.")]
 		float _updateDistanceInMeters = 0.0f;
 
-
 		/// <summary>
 		/// The minimum time interval between location updates, in milliseconds.
-		/// https://developer.android.com/reference/android/location/LocationManager.html#requestLocationUpdates(java.lang.String,%20long,%20float,%20android.location.LocationListener)
 		/// </summary>
 		[SerializeField]
 		[Tooltip("The minimum time interval between location updates, in milliseconds. It's reasonable to not go below 500ms.")]
 		long _updateTimeInMilliSeconds = 1000;
 
+		private const float WatchdogIntervalSeconds = 1f;
 
-		private WaitForSeconds _wait1sec;
-		private WaitForSeconds _wait5sec;
-		private WaitForSeconds _wait60sec;
-		/// <summary>polls location provider only at the requested update intervall to reduce load</summary>
-		private WaitForSeconds _waitUpdateTime;
 		private bool _disposed;
-		private static object _lock = new object();
+		private static readonly object _lock = new object();
 		private Coroutine _pollLocation;
 		private bool _pausedByApp;
 
-		private AndroidJavaObject _activityContext = null;
-		private AndroidJavaObject _gpsInstance;
-		private AndroidJavaObject _sensorInstance;
-		private readonly BabinikuGPS.Core.LocationPermissionFlow _permissionFlow = new BabinikuGPS.Core.LocationPermissionFlow();
+		private INativeLocationAdapter _adapter;
+		private ElapsedRealtimeNanosProvider _elapsedNanosProvider;
+		private readonly LocationPermissionFlow _permissionFlow = new LocationPermissionFlow();
 
+		private LocationPrecisionMode _lastPrecisionMode = LocationPrecisionMode.Denied;
+		private NativeLocationWaitReason _waitReason = NativeLocationWaitReason.WaitingForBinding;
+		private long _lastPublishedEpochNanos;
+		private long _lastPublishedCaptureNanos;
+		private bool _lastPublishedPinQualified;
+		private long _acceptedEpochNanos;
+		private long _acceptedCaptureNanos;
+		private bool _hasUsableCoarseFix;
+
+		internal NativeLocationWaitReason WaitReason => _waitReason;
+		internal LocationPrecisionMode CurrentPrecisionMode => _lastPrecisionMode;
+		internal bool HasUsableCoarseFix => _hasUsableCoarseFix;
+		internal long CurrentBindingEpochNanos => _currentLocation.AndroidTrackingEpochNanos;
 
 		~DeviceLocationProviderAndroidNative() { Dispose(false); }
+
 		public void Dispose()
 		{
 			Dispose(true);
 			GC.SuppressFinalize(this);
 		}
-
 
 		protected virtual void Dispose(bool disposeManagedResources)
 		{
@@ -66,48 +69,134 @@
 			}
 		}
 
-
-		private void shutdown()
+		private INativeLocationAdapter EnsureAdapter()
 		{
-			try
+			if (_adapter != null)
+				return _adapter;
+
+#if UNITY_ANDROID && !UNITY_EDITOR
+			_adapter = new AndroidJniLocationAdapter();
+#endif
+			return _adapter;
+		}
+
+		internal long GetElapsedRealtimeNanos()
+		{
+			if (_elapsedNanosProvider != null)
+				return _elapsedNanosProvider();
+
+#if UNITY_ANDROID && !UNITY_EDITOR
+			return AndroidJniLocationAdapter.GetSystemElapsedRealtimeNanos();
+#else
+			return (long)(Time.realtimeSinceStartupAsDouble * NativeLocationConstants.NanosPerSecond);
+#endif
+		}
+
+		internal NativeLocationPermissionSnapshot ReadLivePermissions()
+		{
+			if (_adapter != null)
+				return _adapter.ReadPermissions();
+
+#if UNITY_ANDROID && !UNITY_EDITOR
+			return new NativeLocationPermissionSnapshot(
+				UnityEngine.Android.Permission.HasUserAuthorizedPermission(LocationPermissionFlow.FineLocationPermission),
+				UnityEngine.Android.Permission.HasUserAuthorizedPermission(LocationPermissionFlow.CoarseLocationPermission));
+#else
+			return new NativeLocationPermissionSnapshot(true, true);
+#endif
+		}
+
+		internal void SetAcceptedPinCaptureNanos(long epochNanos, long captureNanos)
+		{
+			if (epochNanos <= 0L || captureNanos <= 0L)
+				return;
+
+			if (epochNanos != _acceptedEpochNanos || captureNanos > _acceptedCaptureNanos)
 			{
-                lock (_lock)
-				{
-					if (null != _gpsInstance)
-					{
-						_gpsInstance.Call("stopLocationListeners");
-						_gpsInstance.Dispose();
-						_gpsInstance = null;
-					}
-					if (null != _sensorInstance)
-					{
-						_sensorInstance.Call("stopSensorListeners");
-						_sensorInstance.Dispose();
-						_sensorInstance = null;
-					}
-					if (null != _activityContext)
-					{
-						_activityContext.Dispose();
-						_activityContext = null;
-					}
-				}
-			}
-			catch (Exception ex)
-			{
-				Debug.LogError(ex);
+				_acceptedEpochNanos = epochNanos;
+				_acceptedCaptureNanos = captureNanos;
 			}
 		}
 
+		internal void ResetAcceptedPinCapture()
+		{
+			_acceptedEpochNanos = 0L;
+			_acceptedCaptureNanos = 0L;
+		}
 
-		protected virtual void OnDestroy() { shutdown(); }
+		private void shutdown()
+		{
+			lock (_lock)
+			{
+				if (_adapter == null)
+					return;
 
+				try
+				{
+					_adapter.StopLocationListeners();
+				}
+				catch (Exception)
+				{
+					Debug.LogError("[DeviceLocationProviderAndroidNative] Stop location listeners failed.");
+				}
+
+				try
+				{
+					_adapter.StopSensorListeners();
+				}
+				catch (Exception)
+				{
+					Debug.LogError("[DeviceLocationProviderAndroidNative] Stop sensor listeners failed.");
+				}
+
+				try
+				{
+					_adapter.Dispose();
+				}
+				catch (Exception)
+				{
+					Debug.LogError("[DeviceLocationProviderAndroidNative] Adapter dispose failed.");
+				}
+
+				_adapter = null;
+			}
+		}
+
+		private void InvalidateSnapshot(bool serviceEnabled, bool initializing, NativeLocationWaitReason waitReason)
+		{
+			_currentLocation.LatitudeLongitude = default;
+			_currentLocation.Provider = null;
+			_currentLocation.AndroidTrackingEpochNanos = 0L;
+			_currentLocation.AndroidFixElapsedRealtimeNanos = 0L;
+			_currentLocation.Accuracy = 0f;
+			_currentLocation.Timestamp = 0.0;
+			_currentLocation.TimestampDevice = 0.0;
+			_currentLocation.SpeedMetersPerSecond = null;
+			_currentLocation.HasGpsFix = null;
+			_currentLocation.SatellitesInView = null;
+			_currentLocation.SatellitesUsed = null;
+			_currentLocation.IsLocationUpdated = false;
+			_currentLocation.IsUserHeadingUpdated = false;
+			_currentLocation.IsPinQualified = false;
+			_currentLocation.IsLocationServiceEnabled = serviceEnabled;
+			_currentLocation.IsLocationServiceInitializing = initializing;
+			_waitReason = waitReason;
+			_hasUsableCoarseFix = false;
+			_lastPublishedEpochNanos = 0L;
+			_lastPublishedCaptureNanos = 0L;
+			_lastPublishedPinQualified = false;
+		}
+
+		protected virtual void OnDestroy()
+		{
+			StopTracking();
+		}
 
 		protected virtual void OnDisable()
 		{
 			_pausedByApp = false;
 			StopTracking();
 		}
-
 
 		// Backgrounding does not call OnDisable, so GPS and sensor listeners would keep running.
 		// The permission dialog itself pauses the app: _permissionFlow is kept so resume never re-prompts.
@@ -125,7 +214,6 @@
 			}
 		}
 
-
 		private void StopTracking()
 		{
 			if (_pollLocation != null)
@@ -133,37 +221,31 @@
 				StopCoroutine(_pollLocation);
 				_pollLocation = null;
 			}
-			shutdown();
+
+			if (_adapter != null)
+			{
+				try
+				{
+					_adapter.StopLocationListeners();
+				}
+				catch (Exception)
+				{
+					Debug.LogError("[DeviceLocationProviderAndroidNative] Stop location listeners failed.");
+				}
+
+				try
+				{
+					_adapter.StopSensorListeners();
+				}
+				catch (Exception)
+				{
+					Debug.LogError("[DeviceLocationProviderAndroidNative] Stop sensor listeners failed.");
+				}
+			}
+
+			ResetAcceptedPinCapture();
+			InvalidateSnapshot(serviceEnabled: false, initializing: false, waitReason: NativeLocationWaitReason.WaitingForBinding);
 		}
-
-		//protected virtual void Awake()
-		//{
-		//	// safe measures to not run when disabled or not selected as location provider
-		//	if (!enabled) { return; }
-		//	if (!transform.gameObject.activeInHierarchy) { return; }
-
-
-		//	_wait1sec = new WaitForSeconds(1);
-		//	_wait5sec = new WaitForSeconds(5);
-		//	_wait60sec = new WaitForSeconds(60);
-		//	// throttle if entered update intervall is unreasonably low
-		//	_waitUpdateTime = _updateTimeInMilliSeconds < 500 ? new WaitForSeconds(0.5f) : new WaitForSeconds((float)_updateTimeInMilliSeconds / 1000.0f);
-
-		//	_currentLocation.IsLocationServiceEnabled = false;
-		//	_currentLocation.IsLocationServiceInitializing = true;
-
-		//	if (Application.platform == RuntimePlatform.Android)
-		//	{
-		//		getActivityContext();
-		//		getGpsInstance(false);
-		//		getSensorInstance();
-
-		//		if (_pollLocation == null)
-		//		{
-		//			_pollLocation = StartCoroutine(locationRoutine());
-		//		}
-		//	}
-		//}
 
 		void OnEnable()
 		{
@@ -172,60 +254,33 @@
 			if (!enabled) { return; }
 			if (!transform.gameObject.activeInHierarchy) { return; }
 
-
-			_wait1sec = new WaitForSeconds(1);
-			_wait5sec = new WaitForSeconds(5);
-			_wait60sec = new WaitForSeconds(60);
-			// throttle if entered update intervall is unreasonably low
-			_waitUpdateTime = _updateTimeInMilliSeconds < 500 ? new WaitForSeconds(0.5f) : new WaitForSeconds((float)_updateTimeInMilliSeconds / 1000.0f);
-
-			_currentLocation.IsLocationServiceEnabled = false;
-			_currentLocation.IsLocationServiceInitializing = true;
-
 			_pollLocation = null;
 			_permissionFlow.Reset();
+			ResetAcceptedPinCapture();
+			InvalidateSnapshot(serviceEnabled: false, initializing: true, waitReason: NativeLocationWaitReason.WaitingForBinding);
 			StartTracking();
 		}
 
 		private void StartTracking()
 		{
-			_currentLocation.IsLocationServiceEnabled = false;
-			_currentLocation.IsLocationServiceInitializing = true;
+			InvalidateSnapshot(serviceEnabled: false, initializing: true, waitReason: NativeLocationWaitReason.WaitingForBinding);
 
-            if (Application.platform == RuntimePlatform.Android)
+			if ((Application.platform == RuntimePlatform.Android || _adapter != null) && isActiveAndEnabled)
 			{
-				getActivityContext();
-				if (HasLocationPermission())
+				if (_pollLocation == null)
 				{
-					getGpsInstance(false);
-					getSensorInstance();
-				}
-
-                if (_pollLocation == null)
-				{
-
-                    _pollLocation = StartCoroutine(locationRoutine());
+					_pollLocation = StartCoroutine(locationRoutine());
 				}
 			}
 		}
 
-		private bool HasLocationPermission()
+		internal LocationPermissionStep EvaluatePermissionStep(bool hasFinePermission, bool hasCoarsePermission, Action<string[], Action> requester = null)
 		{
-#if UNITY_ANDROID && !UNITY_EDITOR
-			return UnityEngine.Android.Permission.HasUserAuthorizedPermission(BabinikuGPS.Core.LocationPermissionFlow.FineLocationPermission)
-				|| UnityEngine.Android.Permission.HasUserAuthorizedPermission(BabinikuGPS.Core.LocationPermissionFlow.CoarseLocationPermission);
-#else
-			return true;
-#endif
-		}
-
-		internal BabinikuGPS.Core.LocationPermissionStep EvaluatePermissionStep(bool hasFinePermission, bool hasCoarsePermission, Action<string[], Action> requester = null)
-		{
-			BabinikuGPS.Core.LocationPermissionStep step = _permissionFlow.Evaluate(hasFinePermission, hasCoarsePermission);
-			if (step == BabinikuGPS.Core.LocationPermissionStep.RequestAndWait)
+			LocationPermissionStep step = _permissionFlow.Evaluate(hasFinePermission, hasCoarsePermission);
+			if (step == LocationPermissionStep.RequestAndWait)
 			{
 				if (requester != null)
-					requester(BabinikuGPS.Core.LocationPermissionFlow.AndroidLocationPermissions, _permissionFlow.NotifyResponseReceived);
+					requester(LocationPermissionFlow.AndroidLocationPermissions, _permissionFlow.NotifyResponseReceived);
 				else
 					RequestAndroidLocationPermission(_permissionFlow.NotifyResponseReceived);
 			}
@@ -234,8 +289,13 @@
 
 		private void RequestAndroidLocationPermission(Action onComplete)
 		{
+			if (_adapter != null)
+			{
+				_adapter.RequestPermissions(LocationPermissionFlow.AndroidLocationPermissions, onComplete);
+				return;
+			}
 #if UNITY_ANDROID && !UNITY_EDITOR
-			int remaining = BabinikuGPS.Core.LocationPermissionFlow.AndroidLocationPermissions.Length;
+			int remaining = LocationPermissionFlow.AndroidLocationPermissions.Length;
 			bool completed = false;
 			void Finish()
 			{
@@ -259,339 +319,568 @@
 				if (remaining <= 0)
 					Finish();
 			};
-			UnityEngine.Android.Permission.RequestUserPermissions(BabinikuGPS.Core.LocationPermissionFlow.AndroidLocationPermissions, callbacks);
+			UnityEngine.Android.Permission.RequestUserPermissions(LocationPermissionFlow.AndroidLocationPermissions, callbacks);
 #else
 			onComplete?.Invoke();
 #endif
 		}
 
-
-		private void getActivityContext()
+		private float NormalPollSeconds()
 		{
-			_activityContext?.Dispose();
-			_activityContext = null;
-
-			using (AndroidJavaClass activityClass = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
-			{
-				_activityContext = activityClass.GetStatic<AndroidJavaObject>("currentActivity");
-			}
-
-			if (null == _activityContext)
-			{
-				Debug.LogError("Could not get UnityPlayer activity");
-				return;
-			}
-		}
-
-
-		private void getGpsInstance(bool showToastMessages = false)
-		{
-			if (null == _activityContext) { return; }
-
-			using (AndroidJavaClass androidGps = new AndroidJavaClass("com.mapbox.android.unity.AndroidGps"))
-			{
-				if (null == androidGps)
-				{
-					Debug.LogError("Could not get class 'AndroidGps'");
-					return;
-				}
-
-				_gpsInstance = androidGps.CallStatic<AndroidJavaObject>("instance", _activityContext);
-				if (null == _gpsInstance)
-				{
-					Debug.LogError("Could not get 'AndroidGps' instance");
-					return;
-				}
-
-
-				// BabinikuGPS: removed the SDK's debug toast ("starting location listeners") that popped up on every launch.
-				// _activityContext.Call("runOnUiThread", new AndroidJavaRunnable(() => { _gpsInstance.Call("showMessage", "starting location listeners"); }));
-
-				float minUpdateDistance = Mathf.Max(_updateDistanceInMeters, 1.5f);
-				_gpsInstance.Call("startLocationListeners", minUpdateDistance, _updateTimeInMilliSeconds);
-			}
-		}
-
-
-		private void getSensorInstance()
-		{
-			if (null == _activityContext) { return; }
-
-			using (AndroidJavaClass androidSensors = new AndroidJavaClass("com.mapbox.android.unity.AndroidSensors"))
-			{
-				if (null == androidSensors)
-				{
-					Debug.LogError("Could not get class 'AndroidSensors'");
-					return;
-				}
-
-				_sensorInstance = androidSensors.CallStatic<AndroidJavaObject>("instance", _activityContext);
-				if (null == _sensorInstance)
-				{
-					Debug.LogError("Could not get 'AndroidSensors' instance");
-					return;
-				}
-
-				_sensorInstance.Call("startSensorListeners");
-			}
+			return _updateTimeInMilliSeconds < 500 ? 0.5f : _updateTimeInMilliSeconds / 1000.0f;
 		}
 
 		private IEnumerator locationRoutine()
 		{
-
 			while (true)
 			{
-
-                // couldn't get player activity, wait and retry
-                if (null == _activityContext)
-				{
-					Debug.Log("couldn't get player activity");
-					SendLocation(_currentLocation);
-					yield return _wait60sec;
-					getActivityContext();
-					continue;
-				}
-
-				bool hasFine =
-#if UNITY_ANDROID && !UNITY_EDITOR
-					UnityEngine.Android.Permission.HasUserAuthorizedPermission(BabinikuGPS.Core.LocationPermissionFlow.FineLocationPermission);
-#else
-					true;
-#endif
-				bool hasCoarse =
-#if UNITY_ANDROID && !UNITY_EDITOR
-					UnityEngine.Android.Permission.HasUserAuthorizedPermission(BabinikuGPS.Core.LocationPermissionFlow.CoarseLocationPermission);
-#else
-					true;
-#endif
-				BabinikuGPS.Core.LocationPermissionStep permissionStep = EvaluatePermissionStep(hasFine, hasCoarse);
-				if (permissionStep != BabinikuGPS.Core.LocationPermissionStep.Ready)
-				{
-					_currentLocation.IsLocationServiceEnabled = false;
-					_currentLocation.IsLocationServiceInitializing = permissionStep != BabinikuGPS.Core.LocationPermissionStep.Denied;
-					SendLocation(_currentLocation);
-					yield return _wait1sec;
-					continue;
-				}
-
-				// couldn't get gps plugin instance, wait and retry
-				if (null == _gpsInstance)
-                {
-					getGpsInstance(false);
-					if (null == _sensorInstance)
-						getSensorInstance();
-					if (null == _gpsInstance)
-					{
-						Debug.Log("couldn't get gps plugin instance");
-						SendLocation(_currentLocation);
-						yield return _wait60sec;
-						continue;
-					}
-				}
-
-				// update device orientation
-				if (null != _sensorInstance)
-                {
-                    _currentLocation.DeviceOrientation = _sensorInstance.Call<float>("getOrientation");
-				}
-
-				bool locationServiceAvailable = _gpsInstance.Call<bool>("getIsLocationServiceAvailable");
-
-				if (!locationServiceAvailable)
-                {
-                    Debug.Log("locationService unavailable");
-                }
-
-				_currentLocation.IsLocationServiceEnabled = locationServiceAvailable;
-
-
-				// app might have been started with location OFF but switched on after start
-				// check from time to time
-				if (!locationServiceAvailable)
-				{
-					_currentLocation.IsLocationServiceInitializing = true;
-					_currentLocation.Accuracy = 0;
-					_currentLocation.HasGpsFix = false;
-					_currentLocation.SatellitesInView = 0;
-					_currentLocation.SatellitesUsed = 0;
-
-
-                    SendLocation(_currentLocation);
-					_gpsInstance.Call("stopLocationListeners");
-					yield return _wait5sec;
-					float minUpdateDistance = Mathf.Max(_updateDistanceInMeters, 1.5f);
-				_gpsInstance.Call("startLocationListeners", minUpdateDistance, _updateTimeInMilliSeconds);
-					yield return _wait1sec;
-					continue;
-				}
-
-
-				// if we got till here it means location services are running
-				_currentLocation.IsLocationServiceInitializing = false;
-
-				try
-				{
-
-                    using AndroidJavaObject locNetwork = _gpsInstance.Get<AndroidJavaObject>("lastKnownLocationNetwork");
-					using AndroidJavaObject locGps = _gpsInstance.Get<AndroidJavaObject>("lastKnownLocationGps");
-
-					// easy cases: neither or either gps location or network location available
-					if (null == locGps & null == locNetwork) { populateCurrentLocation(null); }
-					if (null != locGps && null == locNetwork) { populateCurrentLocation(locGps); }
-					if (null == locGps && null != locNetwork) { populateCurrentLocation(locNetwork); }
-
-					// gps- and network location available: figure out which one to use
-					if (null != locGps && null != locNetwork) { populateWithBetterLocation(locGps, locNetwork); }
-
-
-
-                    _currentLocation.TimestampDevice = UnixTimestampUtils.To(DateTime.UtcNow);
-					SendLocation(_currentLocation);
-				}
-				catch (Exception ex)
-				{
-					Debug.LogErrorFormat("GPS plugin error: " + ex.ToString());
-				}
-
-
-                yield return _waitUpdateTime;
+				float waitSeconds = TickOnce();
+				yield return new WaitForSecondsRealtime(waitSeconds);
 			}
 		}
 
-
-		private void populateCurrentLocation(AndroidJavaObject location)
+		internal float TickOnce()
 		{
-			if (null == location)
+			INativeLocationAdapter adapter = EnsureAdapter();
+			if (adapter == null)
 			{
-				_currentLocation.IsLocationUpdated = false;
-				_currentLocation.IsUserHeadingUpdated = false;
+				InvalidateSnapshot(serviceEnabled: false, initializing: true, waitReason: NativeLocationWaitReason.WaitingForBinding);
+				SendLocation(_currentLocation);
+				return WatchdogIntervalSeconds;
+			}
+
+			bool hasActivity = false;
+			try
+			{
+				hasActivity = adapter.EnsureActivity();
+			}
+			catch (Exception)
+			{
+				Debug.LogWarning("[DeviceLocationProviderAndroidNative] Activity lookup failed.");
+			}
+
+			if (!hasActivity)
+			{
+				InvalidateSnapshot(serviceEnabled: false, initializing: true, waitReason: NativeLocationWaitReason.WaitingForBinding);
+				SendLocation(_currentLocation);
+				return WatchdogIntervalSeconds;
+			}
+
+			NativeLocationPermissionSnapshot perms;
+			try
+			{
+				perms = adapter.ReadPermissions();
+			}
+			catch (Exception)
+			{
+				perms = new NativeLocationPermissionSnapshot(false, false);
+			}
+
+			LocationPrecisionMode mode = perms.Mode;
+			bool precisionChanged = mode != _lastPrecisionMode;
+			if (precisionChanged)
+			{
+				ResetAcceptedPinCapture();
+				_lastPublishedEpochNanos = 0L;
+				_lastPublishedCaptureNanos = 0L;
+				_lastPublishedPinQualified = false;
+				_hasUsableCoarseFix = false;
+				_lastPrecisionMode = mode;
+			}
+
+			LocationPermissionStep permissionStep = EvaluatePermissionStep(perms.HasFinePermission, perms.HasCoarsePermission);
+			if (permissionStep != LocationPermissionStep.Ready)
+			{
+				try
+				{
+					adapter.StopLocationListeners();
+				}
+				catch (Exception)
+				{
+					Debug.LogWarning("[DeviceLocationProviderAndroidNative] Stop location listeners failed during permission wait.");
+				}
+
+				InvalidateSnapshot(
+					serviceEnabled: false,
+					initializing: permissionStep != LocationPermissionStep.Denied,
+					waitReason: NativeLocationWaitReason.PermissionDenied);
+				SendLocation(_currentLocation);
+				return WatchdogIntervalSeconds;
+			}
+
+			bool hasInstances = false;
+			try
+			{
+				hasInstances = adapter.EnsureInstances();
+			}
+			catch (Exception)
+			{
+				Debug.LogWarning("[DeviceLocationProviderAndroidNative] Native instance creation failed.");
+			}
+
+			if (!hasInstances)
+			{
+				InvalidateSnapshot(serviceEnabled: false, initializing: true, waitReason: NativeLocationWaitReason.WaitingForBinding);
+				SendLocation(_currentLocation);
+				return WatchdogIntervalSeconds;
+			}
+
+			int registeredMask = 0;
+			try
+			{
+				// Always request minDistance = 0 so stationary accurate fixes are never suppressed by Android displacement filtering.
+				registeredMask = adapter.ReconcileListeners(0f, _updateTimeInMilliSeconds);
+			}
+			catch (Exception)
+			{
+				Debug.LogWarning("[DeviceLocationProviderAndroidNative] Reconcile failed.");
+				InvalidateSnapshot(serviceEnabled: false, initializing: true, waitReason: NativeLocationWaitReason.WaitingForBinding);
+				SendLocation(_currentLocation);
+				return WatchdogIntervalSeconds;
+			}
+
+			NativeBindingSnapshot snapshot;
+			try
+			{
+				snapshot = adapter.ReadSnapshot();
+			}
+			catch (Exception)
+			{
+				Debug.LogWarning("[DeviceLocationProviderAndroidNative] Snapshot read failed.");
+				InvalidateSnapshot(serviceEnabled: false, initializing: true, waitReason: NativeLocationWaitReason.WaitingForBinding);
+				SendLocation(_currentLocation);
+				return WatchdogIntervalSeconds;
+			}
+
+			_currentLocation.DeviceOrientation = snapshot.DeviceOrientation;
+
+			if (!snapshot.ServiceAvailable)
+			{
+				ResetAcceptedPinCapture();
+				InvalidateSnapshot(serviceEnabled: false, initializing: true, waitReason: NativeLocationWaitReason.ServiceOff);
+				SendLocation(_currentLocation);
+				return WatchdogIntervalSeconds;
+			}
+
+			if (registeredMask <= 0 || snapshot.RegisteredProviderMask <= 0 || snapshot.BindingEpochNanos <= 0L)
+			{
+				InvalidateSnapshot(serviceEnabled: true, initializing: true, waitReason: NativeLocationWaitReason.WaitingForBinding);
+				SendLocation(_currentLocation);
+				return WatchdogIntervalSeconds;
+			}
+
+			if (snapshot.BoundPrecisionMode != (int)mode)
+			{
+				InvalidateSnapshot(serviceEnabled: true, initializing: true, waitReason: NativeLocationWaitReason.WaitingForBinding);
+				SendLocation(_currentLocation);
+				return WatchdogIntervalSeconds;
+			}
+
+			long nowNanos = GetElapsedRealtimeNanos();
+			_currentLocation.IsLocationServiceEnabled = true;
+
+			if (mode == LocationPrecisionMode.Approximate)
+			{
+				TickApproximate(snapshot, nowNanos);
+				return NormalPollSeconds();
+			}
+
+			TickPrecise(snapshot, nowNanos);
+			return NormalPollSeconds();
+		}
+
+		private void TickApproximate(NativeBindingSnapshot snapshot, long nowNanos)
+		{
+			NativeFixSample net = snapshot.NetworkFix;
+			bool hasUsableCoarse = (snapshot.RegisteredProviderMask & NativeLocationConstants.ProviderBitNetwork) != 0
+				&& net.HasSample
+				&& GpsFixLogic.IsUsableCoarseFix(
+					net.Latitude,
+					net.Longitude,
+					net.AccuracyMeters,
+					net.ElapsedRealtimeNanos,
+					nowNanos);
+
+			if (!hasUsableCoarse)
+			{
+				InvalidateSnapshot(serviceEnabled: true, initializing: true, waitReason: NativeLocationWaitReason.WaitingForFix);
+				_currentLocation.DeviceOrientation = snapshot.DeviceOrientation;
+				SendLocation(_currentLocation);
 				return;
 			}
 
-			double lat = location.Call<double>("getLatitude");
-			double lng = location.Call<double>("getLongitude");
-			Utils.Vector2d newLatLng = new Utils.Vector2d(lat, lng);
-			bool coordinatesUpdated = !newLatLng.Equals(_currentLocation.LatitudeLongitude);
-			_currentLocation.LatitudeLongitude = newLatLng;
+			bool isDistinctCapture = net.ElapsedRealtimeNanos != _lastPublishedCaptureNanos
+				|| snapshot.BindingEpochNanos != _lastPublishedEpochNanos;
 
-			float newAccuracy = location.Call<float>("getAccuracy");
-			bool accuracyUpdated = newAccuracy != _currentLocation.Accuracy;
-			_currentLocation.Accuracy = newAccuracy;
+			_hasUsableCoarseFix = true;
+			_waitReason = NativeLocationWaitReason.None;
+			_currentLocation.IsLocationServiceInitializing = false;
+			_currentLocation.IsPinQualified = false;
+			_currentLocation.HasGpsFix = null;
+			_currentLocation.SatellitesInView = null;
+			_currentLocation.SatellitesUsed = null;
+			_currentLocation.AndroidTrackingEpochNanos = snapshot.BindingEpochNanos;
+			_currentLocation.AndroidFixElapsedRealtimeNanos = net.ElapsedRealtimeNanos;
 
-			// divide by 1000. Android returns milliseconds, we work with seconds
-			long newTimestamp = location.Call<long>("getTime") / 1000;
-			bool timestampUpdated = newTimestamp != _currentLocation.Timestamp;
-			_currentLocation.Timestamp = newTimestamp;
+			if (isDistinctCapture)
+			{
+				PopulateSampleFields(net);
+				_currentLocation.IsLocationUpdated = true;
+				_currentLocation.TimestampDevice = UnixTimestampUtils.To(DateTime.UtcNow);
+				_lastPublishedEpochNanos = snapshot.BindingEpochNanos;
+				_lastPublishedCaptureNanos = net.ElapsedRealtimeNanos;
+				_lastPublishedPinQualified = false;
+			}
+			else
+			{
+				_currentLocation.IsLocationUpdated = false;
+				_currentLocation.IsUserHeadingUpdated = false;
+			}
 
-			string newProvider = location.Call<string>("getProvider");
-			bool providerUpdated = newProvider != _currentLocation.Provider;
-			_currentLocation.Provider = newProvider;
+			SendLocation(_currentLocation);
+		}
 
-			bool hasBearing = location.Call<bool>("hasBearing");
-			// only evalute bearing when location object actually has a bearing
-			// Android populates bearing (which is not equal to device orientation)
-			// only when the device is moving.
-			// Otherwise it is set to '0.0'
-			// https://developer.android.com/reference/android/location/Location.html#getBearing()
-			// We don't want that when we rotate a map according to the direction
-			// thes user is moving, thus don't update 'heading' with '0.0' 
-			if (!hasBearing)
+		private void TickPrecise(NativeBindingSnapshot snapshot, long nowNanos)
+		{
+			_hasUsableCoarseFix = false;
+
+			NativeFixSample gps = (snapshot.RegisteredProviderMask & NativeLocationConstants.ProviderBitGps) != 0
+				? snapshot.GpsFix
+				: default;
+			NativeFixSample net = (snapshot.RegisteredProviderMask & NativeLocationConstants.ProviderBitNetwork) != 0
+				? snapshot.NetworkFix
+				: default;
+
+			long minAllowedCapture = snapshot.BindingEpochNanos == _acceptedEpochNanos
+				? _acceptedCaptureNanos
+				: 0L;
+
+			bool hasCandidate = GpsFixLogic.SelectBestPreciseCandidate(
+				gps,
+				net,
+				snapshot.BindingEpochNanos,
+				nowNanos,
+				minAllowedCapture,
+				out NativeFixSample selected,
+				out NativeCandidateTier tier);
+
+			if (!hasCandidate)
+			{
+				bool hadExistingValid = GpsFixLogic.IsValidCoordinate(_currentLocation.LatitudeLongitude.x, _currentLocation.LatitudeLongitude.y)
+					&& _currentLocation.AndroidTrackingEpochNanos == snapshot.BindingEpochNanos;
+
+				if (hadExistingValid)
+				{
+					bool stillQualified = GpsFixLogic.IsPinQualifiedPrecise(
+						_currentLocation.LatitudeLongitude.x,
+						_currentLocation.LatitudeLongitude.y,
+						_currentLocation.Accuracy,
+						_currentLocation.AndroidFixElapsedRealtimeNanos,
+						snapshot.BindingEpochNanos,
+						nowNanos);
+
+					bool qualChanged = stillQualified != _lastPublishedPinQualified;
+					_currentLocation.IsPinQualified = stillQualified;
+					_currentLocation.IsLocationUpdated = false;
+					_currentLocation.IsUserHeadingUpdated = false;
+					_currentLocation.IsLocationServiceInitializing = !stillQualified;
+					_waitReason = stillQualified ? NativeLocationWaitReason.None : NativeLocationWaitReason.WaitingForFix;
+					ApplySatelliteFields(snapshot);
+					_lastPublishedPinQualified = stillQualified;
+					if (qualChanged)
+						SendLocation(_currentLocation);
+					return;
+				}
+
+				InvalidateSnapshot(serviceEnabled: true, initializing: true, waitReason: NativeLocationWaitReason.WaitingForFix);
+				_currentLocation.DeviceOrientation = snapshot.DeviceOrientation;
+				SendLocation(_currentLocation);
+				return;
+			}
+
+			bool isPinQualified = tier == NativeCandidateTier.PinQualified;
+			bool isNewCapture = selected.ElapsedRealtimeNanos != _lastPublishedCaptureNanos
+				|| snapshot.BindingEpochNanos != _lastPublishedEpochNanos;
+
+			PopulateSampleFields(selected);
+			_currentLocation.AndroidTrackingEpochNanos = snapshot.BindingEpochNanos;
+			_currentLocation.AndroidFixElapsedRealtimeNanos = selected.ElapsedRealtimeNanos;
+			_currentLocation.IsPinQualified = isPinQualified;
+			_currentLocation.IsLocationServiceEnabled = true;
+			_currentLocation.IsLocationServiceInitializing = false;
+			_currentLocation.IsLocationUpdated = isNewCapture;
+			_currentLocation.TimestampDevice = UnixTimestampUtils.To(DateTime.UtcNow);
+			_waitReason = NativeLocationWaitReason.None;
+			ApplySatelliteFields(snapshot);
+
+			_lastPublishedEpochNanos = snapshot.BindingEpochNanos;
+			_lastPublishedCaptureNanos = selected.ElapsedRealtimeNanos;
+			_lastPublishedPinQualified = isPinQualified;
+
+			SendLocation(_currentLocation);
+		}
+
+		private void PopulateSampleFields(NativeFixSample sample)
+		{
+			_currentLocation.LatitudeLongitude = new Vector2d(sample.Latitude, sample.Longitude);
+			_currentLocation.Accuracy = sample.AccuracyMeters;
+			_currentLocation.Timestamp = sample.TimeUtcMs / 1000.0;
+			_currentLocation.Provider = sample.Provider;
+
+			if (!sample.HasBearing)
 			{
 				_currentLocation.IsUserHeadingUpdated = false;
 			}
 			else
 			{
-				float newHeading = location.Call<float>("getBearing");
-				_currentLocation.IsUserHeadingUpdated = newHeading != _currentLocation.UserHeading;
-				_currentLocation.UserHeading = newHeading;
+				_currentLocation.IsUserHeadingUpdated = sample.BearingDegrees != _currentLocation.UserHeading;
+				_currentLocation.UserHeading = sample.BearingDegrees;
 			}
 
-			float? newSpeed = location.Call<float>("getSpeed");
-			bool speedUpdated = newSpeed != _currentLocation.SpeedMetersPerSecond;
-			_currentLocation.SpeedMetersPerSecond = newSpeed;
+			_currentLocation.SpeedMetersPerSecond = sample.SpeedMetersPerSecond;
+		}
 
-			// flag location as updated if any of below conditions evaluates to true
-			// Debug.LogFormat("coords:{0} acc:{1} time:{2} speed:{3}", coordinatesUpdated, accuracyUpdated, timestampUpdated, speedUpdated);
-			_currentLocation.IsLocationUpdated =
-				providerUpdated
-				|| coordinatesUpdated
-				|| accuracyUpdated
-				|| timestampUpdated
-				|| speedUpdated;
-
-			// Un-comment if required. Throws a warning right now. 
-			//bool networkEnabled = _gpsInstance.Call<bool>("getIsNetworkEnabled");
-			bool gpsEnabled = _gpsInstance.Call<bool>("getIsGpsEnabled");
-			if (!gpsEnabled)
+		private void ApplySatelliteFields(NativeBindingSnapshot snapshot)
+		{
+			if (!snapshot.IsGpsEnabled || !snapshot.IsGnssStatusRegistered)
 			{
 				_currentLocation.HasGpsFix = null;
 				_currentLocation.SatellitesInView = null;
 				_currentLocation.SatellitesUsed = null;
-			}
-			else
-			{
-				_currentLocation.HasGpsFix = _gpsInstance.Get<bool>("hasGpsFix");
-				_currentLocation.SatellitesInView = _gpsInstance.Get<int>("satellitesInView");
-				_currentLocation.SatellitesUsed = _gpsInstance.Get<int>("satellitesUsedInFix");
-			}
-
-		}
-
-
-		/// <summary>
-		/// If GPS and network location are available use the newer/better one
-		/// </summary>
-		/// <param name="locGps"></param>
-		/// <param name="locNetwork"></param>
-		private void populateWithBetterLocation(AndroidJavaObject locGps, AndroidJavaObject locNetwork)
-		{
-			long timestampGps = locGps.Call<long>("getTime");
-			long timestampNet = locNetwork.Call<long>("getTime");
-			float accuracyGps = locGps.Call<float>("getAccuracy");
-			float accuracyNet = locNetwork.Call<float>("getAccuracy");
-
-			if (BabinikuGPS.Core.GpsFixLogic.ShouldPreferGpsOverNetwork(timestampGps, accuracyGps, timestampNet, accuracyNet))
-			{
-				populateCurrentLocation(locGps);
 				return;
 			}
 
-			populateCurrentLocation(locNetwork);
+			_currentLocation.HasGpsFix = snapshot.HasGpsFix;
+			_currentLocation.SatellitesInView = snapshot.SatellitesInView;
+			_currentLocation.SatellitesUsed = snapshot.SatellitesUsedInFix;
 		}
 
-#if UNITY_ANDROID
-
-		private string time2str(AndroidJavaObject loc)
+		internal bool IsPinQualifiedAtNow()
 		{
-			long time = loc.Call<long>("getTime");
-			DateTime dtPlugin = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).Add(TimeSpan.FromMilliseconds(time));
-			return dtPlugin.ToString("yyyyMMdd HHmmss");
+			NativeLocationPermissionSnapshot perms = ReadLivePermissions();
+			if (perms.Mode != LocationPrecisionMode.Precise)
+				return false;
+
+			if (!_currentLocation.IsLocationServiceEnabled || !_currentLocation.IsPinQualified)
+				return false;
+
+			return GpsFixLogic.IsPinQualifiedPrecise(
+				_currentLocation.LatitudeLongitude.x,
+				_currentLocation.LatitudeLongitude.y,
+				_currentLocation.Accuracy,
+				_currentLocation.AndroidFixElapsedRealtimeNanos,
+				_currentLocation.AndroidTrackingEpochNanos,
+				GetElapsedRealtimeNanos());
 		}
 
-
-
-		private string loc2str(AndroidJavaObject loc)
+		internal bool IsUsableCoarseAtNow()
 		{
+			if (!_currentLocation.IsLocationServiceEnabled)
+				return false;
 
-			if (null == loc) { return "loc: NULL"; }
-
-			try
-			{
-
-				double lat = loc.Call<double>("getLatitude");
-				double lng = loc.Call<double>("getLongitude");
-
-				return string.Format(CultureInfo.InvariantCulture, "{0:0.00000000} / {1:0.00000000}", lat, lng);
-			}
-			catch (Exception ex)
-			{
-				return ex.ToString();
-			}
+			return GpsFixLogic.IsUsableCoarseFix(
+				_currentLocation.LatitudeLongitude.x,
+				_currentLocation.LatitudeLongitude.y,
+				_currentLocation.Accuracy,
+				_currentLocation.AndroidFixElapsedRealtimeNanos,
+				GetElapsedRealtimeNanos());
 		}
 
+#if UNITY_ANDROID && !UNITY_EDITOR
+		private sealed class AndroidJniLocationAdapter : INativeLocationAdapter
+		{
+			private AndroidJavaObject _activityContext;
+			private AndroidJavaObject _gpsInstance;
+			private AndroidJavaObject _sensorInstance;
+
+			public static long GetSystemElapsedRealtimeNanos()
+			{
+				try
+				{
+					using AndroidJavaClass clock = new AndroidJavaClass("android.os.SystemClock");
+					return clock.CallStatic<long>("elapsedRealtimeNanos");
+				}
+				catch (Exception)
+				{
+					return 0L;
+				}
+			}
+
+			public bool EnsureActivity()
+			{
+				if (_activityContext != null)
+					return true;
+
+				using AndroidJavaClass activityClass = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
+				_activityContext = activityClass.GetStatic<AndroidJavaObject>("currentActivity");
+				return _activityContext != null;
+			}
+
+			public bool EnsureInstances()
+			{
+				if (_activityContext == null)
+					return false;
+
+				if (_gpsInstance == null)
+				{
+					using AndroidJavaClass androidGps = new AndroidJavaClass("com.mapbox.android.unity.AndroidGps");
+					_gpsInstance = androidGps.CallStatic<AndroidJavaObject>("instance", _activityContext);
+				}
+
+				if (_sensorInstance == null)
+				{
+					try
+					{
+						using AndroidJavaClass androidSensors = new AndroidJavaClass("com.mapbox.android.unity.AndroidSensors");
+						_sensorInstance = androidSensors.CallStatic<AndroidJavaObject>("instance", _activityContext);
+						_sensorInstance?.Call("startSensorListeners");
+					}
+					catch (Exception)
+					{
+						Debug.LogWarning("[DeviceLocationProviderAndroidNative] Sensor listener init failed.");
+					}
+				}
+
+				return _gpsInstance != null;
+			}
+
+			public NativeLocationPermissionSnapshot ReadPermissions()
+			{
+				bool hasFine = UnityEngine.Android.Permission.HasUserAuthorizedPermission(LocationPermissionFlow.FineLocationPermission);
+				bool hasCoarse = UnityEngine.Android.Permission.HasUserAuthorizedPermission(LocationPermissionFlow.CoarseLocationPermission);
+				return new NativeLocationPermissionSnapshot(hasFine, hasCoarse);
+			}
+
+			public void RequestPermissions(string[] permissions, Action onComplete)
+			{
+				int remaining = permissions.Length;
+				bool completed = false;
+				void Finish()
+				{
+					if (completed)
+						return;
+					completed = true;
+					onComplete?.Invoke();
+				}
+
+				var callbacks = new UnityEngine.Android.PermissionCallbacks();
+				callbacks.PermissionGranted += _ => Finish();
+				callbacks.PermissionDenied += _ =>
+				{
+					remaining--;
+					if (remaining <= 0)
+						Finish();
+				};
+				callbacks.PermissionDeniedAndDontAskAgain += _ =>
+				{
+					remaining--;
+					if (remaining <= 0)
+						Finish();
+				};
+				UnityEngine.Android.Permission.RequestUserPermissions(permissions, callbacks);
+			}
+
+			public int ReconcileListeners(float minDistanceMeters, long minTimeMs)
+			{
+				if (_gpsInstance == null)
+					return 0;
+				return _gpsInstance.Call<int>("reconcileLocationListeners", 0f, minTimeMs);
+			}
+
+			public NativeBindingSnapshot ReadSnapshot()
+			{
+				if (_gpsInstance == null)
+					return default;
+
+				float orientation = 0f;
+				if (_sensorInstance != null)
+				{
+					try
+					{
+						orientation = _sensorInstance.Call<float>("getOrientation");
+					}
+					catch (Exception)
+					{
+						orientation = 0f;
+					}
+				}
+
+				bool serviceAvailable = _gpsInstance.Call<bool>("getIsLocationServiceAvailable");
+				int registeredMask = _gpsInstance.Call<int>("getRegisteredProviderMask");
+				long bindingEpochNanos = _gpsInstance.Call<long>("getBindingEpochNanos");
+				int boundPrecisionMode = _gpsInstance.Call<int>("getBoundPrecisionMode");
+				bool gnssRegistered = _gpsInstance.Call<bool>("isGnssStatusRegistered");
+				bool isGpsEnabled = _gpsInstance.Call<bool>("getIsGpsEnabled");
+				bool hasGpsFix = gnssRegistered && isGpsEnabled && _gpsInstance.Get<bool>("hasGpsFix");
+				int satInView = gnssRegistered && isGpsEnabled ? _gpsInstance.Get<int>("satellitesInView") : 0;
+				int satUsed = gnssRegistered && isGpsEnabled ? _gpsInstance.Get<int>("satellitesUsedInFix") : 0;
+
+				NativeFixSample networkFix = ReadLocationField("lastKnownLocationNetwork");
+				NativeFixSample gpsFix = ReadLocationField("lastKnownLocationGps");
+
+				return new NativeBindingSnapshot(
+					serviceAvailable,
+					registeredMask,
+					bindingEpochNanos,
+					boundPrecisionMode,
+					gnssRegistered,
+					isGpsEnabled,
+					hasGpsFix,
+					satInView,
+					satUsed,
+					orientation,
+					networkFix,
+					gpsFix);
+			}
+
+			private NativeFixSample ReadLocationField(string fieldName)
+			{
+				try
+				{
+					using AndroidJavaObject loc = _gpsInstance.Get<AndroidJavaObject>(fieldName);
+					if (loc == null)
+						return default;
+
+					double lat = loc.Call<double>("getLatitude");
+					double lng = loc.Call<double>("getLongitude");
+					float acc = loc.Call<float>("getAccuracy");
+					long timeMs = loc.Call<long>("getTime");
+					long elapsedNanos = loc.Call<long>("getElapsedRealtimeNanos");
+					string provider = loc.Call<string>("getProvider");
+					bool hasBearing = loc.Call<bool>("hasBearing");
+					float bearing = hasBearing ? loc.Call<float>("getBearing") : 0f;
+					float? speed = null;
+					if (loc.Call<bool>("hasSpeed"))
+						speed = loc.Call<float>("getSpeed");
+
+					return new NativeFixSample(true, lat, lng, acc, timeMs, elapsedNanos, provider, hasBearing, bearing, speed);
+				}
+				catch (Exception)
+				{
+					return default;
+				}
+			}
+
+			public void StopLocationListeners()
+			{
+				_gpsInstance?.Call("stopLocationListeners");
+			}
+
+			public void StopSensorListeners()
+			{
+				_sensorInstance?.Call("stopSensorListeners");
+			}
+
+			public void Dispose()
+			{
+				_gpsInstance?.Dispose();
+				_gpsInstance = null;
+				_sensorInstance?.Dispose();
+				_sensorInstance = null;
+				_activityContext?.Dispose();
+				_activityContext = null;
+			}
+		}
 #endif
-
-
-
 	}
 }

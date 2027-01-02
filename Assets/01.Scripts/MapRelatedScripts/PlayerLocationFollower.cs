@@ -34,25 +34,75 @@ public class PlayerLocationFollower : MonoBehaviour
 
     bool _isInitialized;
     bool _hasFix;
+    bool _hasSettledPreciseFix;
 
     GpsPositionFilter _filter;
     Vector2d _filteredMeters;      // 필터링된 목표 위치
     Vector2d _displayMeters;       // 화면에 보이는 위치
     Vector2 _velocity;             // _displayMeters - _filteredMeters 오프셋의 SmoothDamp 속도
 
+    LocationPrecisionMode _lastDisplayMode = LocationPrecisionMode.Denied;
+    long _committedEpochNanos;
+    long _acceptedPinCaptureNanos;
+    double _acceptedPinCaptureSeconds;
+    long _lastDisplayCaptureNanos;
+    float _lastDisplayAccuracyMeters;
+
     bool _initialFlipX;
     Vector3 _lastWorldPosition;
     bool _hasWorldPosition;
 
     public bool HasFix => _hasFix;
+    public bool HasSettledPreciseFix => _hasSettledPreciseFix;
+    public long AcceptedEpochNanos => _committedEpochNanos;
+    public long AcceptedPinCaptureNanos => _acceptedPinCaptureNanos;
     public Vector2d FilteredLocation => Conversions.MetersToLatLon(_filteredMeters);
     public Vector2d DisplayMeters => _displayMeters;
-    public double LastFixAgeSeconds => _hasFix && _filter != null
-        ? Time.realtimeSinceStartupAsDouble - _filter.LastAcceptedTime
-        : double.PositiveInfinity;
-    public float LastFixAccuracyMeters => _hasFix && _filter != null
-        ? _filter.LastAcceptedAccuracyMeters
-        : 0f;
+
+    public double LastFixAgeSeconds
+    {
+        get
+        {
+            if (!_hasFix)
+                return double.PositiveInfinity;
+
+            if (_locationProvider is DeviceLocationProviderAndroidNative nativeProvider)
+            {
+                if (_lastDisplayCaptureNanos <= 0L)
+                    return double.PositiveInfinity;
+                return NativeLocationConstants.ElapsedAgeSeconds(
+                    nativeProvider.GetElapsedRealtimeNanos(),
+                    _lastDisplayCaptureNanos);
+            }
+
+            return _filter != null
+                ? Time.realtimeSinceStartupAsDouble - _filter.LastAcceptedTime
+                : double.PositiveInfinity;
+        }
+    }
+
+    public float LastFixAccuracyMeters
+    {
+        get
+        {
+            if (!_hasFix)
+                return 0f;
+
+            if (_locationProvider is DeviceLocationProviderAndroidNative)
+                return _lastDisplayAccuracyMeters;
+
+            return _filter != null ? _filter.LastAcceptedAccuracyMeters : 0f;
+        }
+    }
+
+    public bool IsPinReadyFor(long epochNanos, long captureNanos)
+    {
+        return _hasSettledPreciseFix
+            && epochNanos > 0L
+            && captureNanos > 0L
+            && _committedEpochNanos == epochNanos
+            && _acceptedPinCaptureNanos == captureNanos;
+    }
 
     ILocationProvider _locationProvider;
 
@@ -118,6 +168,13 @@ public class PlayerLocationFollower : MonoBehaviour
     void ProcessLocation(Location location, bool allowStaleInitialFix)
     {
         EnsureFilter();
+
+        if (_locationProvider is DeviceLocationProviderAndroidNative nativeProvider)
+        {
+            ProcessNativeLocation(nativeProvider, location);
+            return;
+        }
+
         if (!_hasFix && _filter.HasFix)
             _filter.Reset();
 
@@ -146,8 +203,185 @@ public class PlayerLocationFollower : MonoBehaviour
         {
             _displayMeters = _filteredMeters;
             _velocity = Vector2.zero;
+            _hasWorldPosition = false;
             _hasFix = true;
         }
+    }
+
+    private void ProcessNativeLocation(DeviceLocationProviderAndroidNative nativeProvider, Location location)
+    {
+        LocationPrecisionMode mode = nativeProvider.ReadLivePermissions().Mode;
+
+        if (mode == LocationPrecisionMode.Denied)
+        {
+            _lastDisplayMode = LocationPrecisionMode.Denied;
+            return;
+        }
+
+        if (mode == LocationPrecisionMode.Approximate)
+        {
+            if (_lastDisplayMode == LocationPrecisionMode.Precise)
+            {
+                _hasSettledPreciseFix = false;
+                _committedEpochNanos = 0L;
+                _acceptedPinCaptureNanos = 0L;
+                _acceptedPinCaptureSeconds = 0.0;
+                _filter.Reset();
+            }
+            _lastDisplayMode = LocationPrecisionMode.Approximate;
+
+            long nowNanos = nativeProvider.GetElapsedRealtimeNanos();
+            if (!location.IsLocationServiceEnabled
+                || !GpsFixLogic.IsUsableCoarseFix(
+                    location.LatitudeLongitude.x,
+                    location.LatitudeLongitude.y,
+                    location.Accuracy,
+                    location.AndroidFixElapsedRealtimeNanos,
+                    nowNanos))
+            {
+                _hasFix = false;
+                _lastDisplayCaptureNanos = 0L;
+                _lastDisplayAccuracyMeters = 0f;
+                return;
+            }
+
+            if (_lastDisplayCaptureNanos > 0L && location.AndroidFixElapsedRealtimeNanos < _lastDisplayCaptureNanos)
+                return;
+
+            if (_hasFix && location.AndroidFixElapsedRealtimeNanos == _lastDisplayCaptureNanos)
+                return;
+
+            Vector2d coarseMeters = Conversions.LatLonToMeters(location.LatitudeLongitude);
+            _filteredMeters = coarseMeters;
+            _displayMeters = coarseMeters;
+            _velocity = Vector2.zero;
+            _hasWorldPosition = false;
+            _hasFix = true;
+            _lastDisplayCaptureNanos = location.AndroidFixElapsedRealtimeNanos;
+            _lastDisplayAccuracyMeters = location.Accuracy;
+            return;
+        }
+
+        // Precise mode
+        if (_lastDisplayMode == LocationPrecisionMode.Approximate)
+        {
+            _hasFix = false;
+            _hasSettledPreciseFix = false;
+            _committedEpochNanos = 0L;
+            _acceptedPinCaptureNanos = 0L;
+            _acceptedPinCaptureSeconds = 0.0;
+            _lastDisplayCaptureNanos = 0L;
+            _lastDisplayAccuracyMeters = 0f;
+            _filter.Reset();
+        }
+        _lastDisplayMode = LocationPrecisionMode.Precise;
+
+        if (!location.IsLocationServiceEnabled
+            || !GpsFixLogic.IsValidCoordinate(location.LatitudeLongitude.x, location.LatitudeLongitude.y))
+        {
+            return;
+        }
+
+        Vector2d fixMeters = Conversions.LatLonToMeters(location.LatitudeLongitude);
+        bool isPinQualified = location.IsPinQualified
+            && location.AndroidTrackingEpochNanos > 0L
+            && location.AndroidFixElapsedRealtimeNanos > 0L;
+
+        if (!isPinQualified)
+        {
+            if (!_hasSettledPreciseFix)
+            {
+                if (!_hasFix || location.AndroidFixElapsedRealtimeNanos != _lastDisplayCaptureNanos)
+                {
+                    _filteredMeters = fixMeters;
+                    _displayMeters = fixMeters;
+                    _velocity = Vector2.zero;
+                    _hasWorldPosition = false;
+                    _hasFix = true;
+                    _lastDisplayCaptureNanos = location.AndroidFixElapsedRealtimeNanos;
+                    _lastDisplayAccuracyMeters = location.Accuracy;
+                }
+                return;
+            }
+
+            bool isCurrentEpochDisplay = location.AndroidTrackingEpochNanos > 0L
+                && location.AndroidTrackingEpochNanos == _committedEpochNanos
+                && location.AndroidFixElapsedRealtimeNanos >= location.AndroidTrackingEpochNanos;
+
+            if (!isCurrentEpochDisplay)
+                return;
+
+            if (location.AndroidFixElapsedRealtimeNanos <= _lastDisplayCaptureNanos)
+                return;
+
+            double displaySeconds = location.AndroidFixElapsedRealtimeNanos / (double)NativeLocationConstants.NanosPerSecond;
+            if (_filter.ProcessSample(
+                    location.LatitudeLongitude.x,
+                    location.LatitudeLongitude.y,
+                    fixMeters.x,
+                    fixMeters.y,
+                    location.Accuracy,
+                    displaySeconds,
+                    isReacquisition: false,
+                    out bool displaySnapped))
+            {
+                _filteredMeters = new Vector2d(_filter.FilteredX, _filter.FilteredY);
+                if (displaySnapped)
+                {
+                    _displayMeters = _filteredMeters;
+                    _velocity = Vector2.zero;
+                    _hasWorldPosition = false;
+                }
+                _hasFix = true;
+                _lastDisplayCaptureNanos = location.AndroidFixElapsedRealtimeNanos;
+                _lastDisplayAccuracyMeters = location.Accuracy;
+            }
+            return;
+        }
+
+        double captureSeconds = location.AndroidFixElapsedRealtimeNanos / (double)NativeLocationConstants.NanosPerSecond;
+        bool isNewEpoch = !_hasSettledPreciseFix || location.AndroidTrackingEpochNanos != _committedEpochNanos;
+
+        if (!isNewEpoch && location.AndroidFixElapsedRealtimeNanos == _acceptedPinCaptureNanos)
+            return;
+
+        bool isLongGap = _hasSettledPreciseFix
+            && (captureSeconds - _acceptedPinCaptureSeconds) > _maxRejectSeconds;
+        bool isReacquisition = isNewEpoch || isLongGap;
+
+        if (!_hasSettledPreciseFix && _filter.HasFix)
+            _filter.Reset();
+
+        if (!_filter.ProcessSample(
+                location.LatitudeLongitude.x,
+                location.LatitudeLongitude.y,
+                fixMeters.x,
+                fixMeters.y,
+                location.Accuracy,
+                captureSeconds,
+                isReacquisition,
+                out bool snapped))
+        {
+            return;
+        }
+
+        _filteredMeters = new Vector2d(_filter.FilteredX, _filter.FilteredY);
+        if (snapped || !_hasFix)
+        {
+            _displayMeters = _filteredMeters;
+            _velocity = Vector2.zero;
+            _hasWorldPosition = false;
+        }
+
+        _hasFix = true;
+        _hasSettledPreciseFix = true;
+        _committedEpochNanos = location.AndroidTrackingEpochNanos;
+        _acceptedPinCaptureNanos = location.AndroidFixElapsedRealtimeNanos;
+        _acceptedPinCaptureSeconds = captureSeconds;
+        _lastDisplayCaptureNanos = location.AndroidFixElapsedRealtimeNanos;
+        _lastDisplayAccuracyMeters = location.Accuracy;
+
+        nativeProvider.SetAcceptedPinCaptureNanos(_committedEpochNanos, _acceptedPinCaptureNanos);
     }
 
     private void LateUpdate()

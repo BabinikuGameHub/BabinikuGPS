@@ -43,6 +43,21 @@
 		public double TimestampDevice;
 
 		/// <summary>
+		/// Native Android listener binding epoch (SystemClock.elapsedRealtimeNanos). Zero for non-native or unbound snapshots.
+		/// </summary>
+		public long AndroidTrackingEpochNanos;
+
+		/// <summary>
+		/// Native Android fix capture timestamp (Location.getElapsedRealtimeNanos). Zero for non-native or invalid fixes.
+		/// </summary>
+		public long AndroidFixElapsedRealtimeNanos;
+
+		/// <summary>
+		/// True when a native Precise fix passes current-epoch, accuracy (&lt;= 30 m), and age (&lt;= 15 s) checks for pin placement.
+		/// </summary>
+		public bool IsPinQualified;
+
+		/// <summary>
 		/// Horizontal Accuracy of the location.
 		/// </summary>
 		public float Accuracy;

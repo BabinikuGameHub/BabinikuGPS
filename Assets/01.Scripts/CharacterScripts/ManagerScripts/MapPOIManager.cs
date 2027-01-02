@@ -549,29 +549,126 @@ namespace Mapbox.Examples
         }
 
         public const string GpsNotReadyMessage = "현재 위치를 확인할 수 없습니다. 위치 권한과 GPS를 확인한 뒤 다시 시도해 주세요.";
+        public const string GpsWaitingMessage = "현재 위치를 확인하는 중입니다. 잠시 후 다시 시도해 주세요.";
+        public const string ApproximateInUseMessage = "대략적인 위치를 사용 중입니다. 핀을 꽂으려면 설정에서 정확한 위치를 허용해 주세요.";
+        public const string ApproximateWaitingMessage = "대략적인 위치를 확인하는 중입니다. 핀을 꽂으려면 설정에서 정확한 위치를 허용해 주세요.";
 
         // Without a real fix the provider reports (0, 0), so a pin would land at Null Island and be saved there.
         internal static bool TryGetPinLocation(out Vector2d location)
         {
+            return TryGetPinLocation(out location, out _);
+        }
+
+        internal static bool TryGetPinLocation(out Vector2d location, out string refusalMessage)
+        {
             location = default;
+            refusalMessage = GpsNotReadyMessage;
+
             LocationProviderFactory factory = LocationProviderFactory.Instance;
             ILocationProvider provider = factory != null ? factory.DefaultLocationProvider : null;
-            if (provider == null || !provider.CurrentLocation.IsLocationServiceEnabled)
+            if (provider == null)
                 return false;
+
+            if (provider is DeviceLocationProviderAndroidNative nativeProvider)
+            {
+                LocationPrecisionMode mode = nativeProvider.ReadLivePermissions().Mode;
+                if (mode == LocationPrecisionMode.Denied)
+                {
+                    refusalMessage = GpsNotReadyMessage;
+                    return false;
+                }
+
+                if (mode == LocationPrecisionMode.Approximate)
+                {
+                    refusalMessage = nativeProvider.IsUsableCoarseAtNow()
+                        ? ApproximateInUseMessage
+                        : ApproximateWaitingMessage;
+                    return false;
+                }
+
+                if (!nativeProvider.CurrentLocation.IsLocationServiceEnabled)
+                {
+                    refusalMessage = nativeProvider.CurrentLocation.IsLocationServiceInitializing
+                        && (nativeProvider.WaitReason == NativeLocationWaitReason.WaitingForBinding
+                            || nativeProvider.WaitReason == NativeLocationWaitReason.WaitingForFix)
+                        ? GpsWaitingMessage
+                        : GpsNotReadyMessage;
+                    return false;
+                }
+
+                if (nativeProvider.CurrentBindingEpochNanos <= 0L || !nativeProvider.IsPinQualifiedAtNow())
+                {
+                    refusalMessage = GpsWaitingMessage;
+                    return false;
+                }
+
+                PlayerLocationFollower nativeFollower = PlayerLocationFollower.Instance;
+                if (nativeFollower == null
+                    || !nativeFollower.IsPinReadyFor(
+                        nativeProvider.CurrentBindingEpochNanos,
+                        nativeProvider.CurrentLocation.AndroidFixElapsedRealtimeNanos))
+                {
+                    refusalMessage = GpsWaitingMessage;
+                    return false;
+                }
+
+                location = nativeFollower.FilteredLocation;
+                if (!GpsFixLogic.IsValidCoordinate(location.x, location.y))
+                {
+                    refusalMessage = GpsWaitingMessage;
+                    return false;
+                }
+
+                refusalMessage = string.Empty;
+                return true;
+            }
+
+#if UNITY_ANDROID && !UNITY_EDITOR
+            bool hasFine = UnityEngine.Android.Permission.HasUserAuthorizedPermission(LocationPermissionFlow.FineLocationPermission);
+            bool hasCoarse = UnityEngine.Android.Permission.HasUserAuthorizedPermission(LocationPermissionFlow.CoarseLocationPermission);
+            LocationPrecisionMode fallbackMode = LocationPermissionFlow.GetPrecisionMode(hasFine, hasCoarse);
+            if (fallbackMode == LocationPrecisionMode.Denied)
+            {
+                refusalMessage = GpsNotReadyMessage;
+                return false;
+            }
+            if (fallbackMode == LocationPrecisionMode.Approximate)
+            {
+                refusalMessage = GpsFixLogic.IsValidCoordinate(
+                    provider.CurrentLocation.LatitudeLongitude.x,
+                    provider.CurrentLocation.LatitudeLongitude.y)
+                    ? ApproximateInUseMessage
+                    : ApproximateWaitingMessage;
+                return false;
+            }
+#endif
+
+            if (!provider.CurrentLocation.IsLocationServiceEnabled)
+            {
+                refusalMessage = GpsNotReadyMessage;
+                return false;
+            }
 
             // 캐릭터가 서 있는 (필터링된) 위치에 핀을 꽂는다. 원본 GPS는 지터가 커서 캐릭터와 어긋남
             PlayerLocationFollower follower = PlayerLocationFollower.Instance;
             location = follower != null && follower.HasFix
                 ? follower.FilteredLocation
                 : provider.CurrentLocation.LatitudeLongitude;
-            return GpsFixLogic.IsValidCoordinate(location.x, location.y);
+            if (!GpsFixLogic.IsValidCoordinate(location.x, location.y))
+            {
+                refusalMessage = GpsWaitingMessage;
+                return false;
+            }
+
+            refusalMessage = string.Empty;
+            return true;
         }
 
         public void CreatePOI(CharacterSO characterSO)
         {
-            if (!TryGetPinLocation(out Vector2d currentLocation))
+            if (!TryGetPinLocation(out Vector2d currentLocation, out string refusalMessage))
             {
-                GameManager.Instance.PopupMessage(GpsNotReadyMessage);
+                GameManager.Instance.PopupMessage(refusalMessage);
                 return;
             }
 

@@ -159,11 +159,145 @@ namespace BabinikuGPS.Core
             maxAcceptableAccuracyForJumpMeters: 100f);
     }
 
+    public enum NativeCandidateTier
+    {
+        Rejected = 0,
+        StoredDisplaySeed = 1,
+        CurrentEpochDisplay = 2,
+        PinQualified = 3,
+    }
+
     /// <summary>
     /// Pure GPS coordinate validation, provider selection, and smoothing/outlier filter.
     /// </summary>
     public static class GpsFixLogic
     {
+        public static bool IsValidCaptureTimestamp(long captureNanos, long nowNanos)
+        {
+            return captureNanos > 0L && nowNanos > 0L && captureNanos <= nowNanos;
+        }
+
+        public static bool IsPinQualifiedPrecise(
+            double latitude,
+            double longitude,
+            float accuracyMeters,
+            long captureNanos,
+            long epochNanos,
+            long nowNanos,
+            float maxAccuracyMeters = NativeLocationConstants.MaxPinAccuracyMeters,
+            double maxAgeSeconds = NativeLocationConstants.MaxPinFixAgeSeconds)
+        {
+            if (epochNanos <= 0L)
+                return false;
+            if (!IsValidCoordinate(latitude, longitude))
+                return false;
+            if (float.IsNaN(accuracyMeters) || float.IsInfinity(accuracyMeters)
+                || accuracyMeters <= 0f || accuracyMeters > maxAccuracyMeters)
+                return false;
+            if (!IsValidCaptureTimestamp(captureNanos, nowNanos))
+                return false;
+            if (captureNanos < epochNanos)
+                return false;
+
+            double ageSeconds = NativeLocationConstants.ElapsedAgeSeconds(nowNanos, captureNanos);
+            return ageSeconds >= 0.0 && ageSeconds <= maxAgeSeconds;
+        }
+
+        public static bool IsUsableCoarseFix(
+            double latitude,
+            double longitude,
+            float accuracyMeters,
+            long captureNanos,
+            long nowNanos,
+            double maxAgeSeconds = NativeLocationConstants.MaxCoarseFixAgeSeconds)
+        {
+            if (!IsValidCoordinate(latitude, longitude))
+                return false;
+            if (float.IsNaN(accuracyMeters) || float.IsInfinity(accuracyMeters) || accuracyMeters <= 0f)
+                return false;
+            if (!IsValidCaptureTimestamp(captureNanos, nowNanos))
+                return false;
+
+            double ageSeconds = NativeLocationConstants.ElapsedAgeSeconds(nowNanos, captureNanos);
+            return ageSeconds >= 0.0 && ageSeconds <= maxAgeSeconds;
+        }
+
+        public static NativeCandidateTier ClassifyPreciseCandidate(
+            NativeFixSample candidate,
+            long epochNanos,
+            long nowNanos,
+            long minAllowedCaptureNanos = 0L)
+        {
+            if (!candidate.HasSample)
+                return NativeCandidateTier.Rejected;
+            if (!IsValidCoordinate(candidate.Latitude, candidate.Longitude))
+                return NativeCandidateTier.Rejected;
+            if (!IsValidCaptureTimestamp(candidate.ElapsedRealtimeNanos, nowNanos))
+                return NativeCandidateTier.Rejected;
+            if (epochNanos > 0L && minAllowedCaptureNanos > 0L && candidate.ElapsedRealtimeNanos < minAllowedCaptureNanos)
+                return NativeCandidateTier.Rejected;
+
+            if (IsPinQualifiedPrecise(
+                candidate.Latitude,
+                candidate.Longitude,
+                candidate.AccuracyMeters,
+                candidate.ElapsedRealtimeNanos,
+                epochNanos,
+                nowNanos))
+            {
+                return NativeCandidateTier.PinQualified;
+            }
+
+            if (epochNanos > 0L && candidate.ElapsedRealtimeNanos >= epochNanos)
+                return NativeCandidateTier.CurrentEpochDisplay;
+
+            return NativeCandidateTier.StoredDisplaySeed;
+        }
+
+        public static bool SelectBestPreciseCandidate(
+            NativeFixSample gps,
+            NativeFixSample network,
+            long epochNanos,
+            long nowNanos,
+            long lastAcceptedCaptureNanos,
+            out NativeFixSample selected,
+            out NativeCandidateTier selectedTier)
+        {
+            NativeCandidateTier gpsTier = ClassifyPreciseCandidate(gps, epochNanos, nowNanos, lastAcceptedCaptureNanos);
+            NativeCandidateTier netTier = ClassifyPreciseCandidate(network, epochNanos, nowNanos, lastAcceptedCaptureNanos);
+
+            if (gpsTier == NativeCandidateTier.Rejected && netTier == NativeCandidateTier.Rejected)
+            {
+                selected = default;
+                selectedTier = NativeCandidateTier.Rejected;
+                return false;
+            }
+
+            if (gpsTier > netTier)
+            {
+                selected = gps;
+                selectedTier = gpsTier;
+                return true;
+            }
+
+            if (netTier > gpsTier)
+            {
+                selected = network;
+                selectedTier = netTier;
+                return true;
+            }
+
+            if (ShouldPreferGpsOverNetwork(gps.TimeUtcMs, gps.AccuracyMeters, network.TimeUtcMs, network.AccuracyMeters))
+            {
+                selected = gps;
+                selectedTier = gpsTier;
+                return true;
+            }
+
+            selected = network;
+            selectedTier = netTier;
+            return true;
+        }
         public static bool IsValidCoordinate(double latitude, double longitude)
         {
             if (double.IsNaN(latitude) || double.IsInfinity(latitude) ||
@@ -273,6 +407,29 @@ namespace BabinikuGPS.Core
             float accuracyMeters,
             double nowSeconds)
         {
+            return ProcessSample(
+                latitude,
+                longitude,
+                mercatorX,
+                mercatorY,
+                accuracyMeters,
+                nowSeconds,
+                isReacquisition: false,
+                out _);
+        }
+
+        public bool ProcessSample(
+            double latitude,
+            double longitude,
+            double mercatorX,
+            double mercatorY,
+            float accuracyMeters,
+            double nowSeconds,
+            bool isReacquisition,
+            out bool snapped)
+        {
+            snapped = false;
+
             if (!GpsFixLogic.IsValidCoordinate(latitude, longitude) ||
                 double.IsNaN(mercatorX) || double.IsInfinity(mercatorX) ||
                 double.IsNaN(mercatorY) || double.IsInfinity(mercatorY))
@@ -286,6 +443,42 @@ namespace BabinikuGPS.Core
                 _filteredY = mercatorY;
                 AcceptSample(mercatorX, mercatorY, accuracyMeters, nowSeconds);
                 _hasFix = true;
+                snapped = true;
+                return true;
+            }
+
+            bool hasFiniteAcc = !float.IsNaN(accuracyMeters) && !float.IsInfinity(accuracyMeters) && accuracyMeters > 0f;
+
+            if (isReacquisition)
+            {
+                double distFromFiltered = GpsFixLogic.GroundDistanceMeters(
+                    _filteredX, _filteredY, mercatorX, mercatorY, latitude);
+
+                if (hasFiniteAcc && distFromFiltered > accuracyMeters)
+                {
+                    _filteredX = mercatorX;
+                    _filteredY = mercatorY;
+                    AcceptSample(mercatorX, mercatorY, accuracyMeters, nowSeconds);
+                    snapped = true;
+                    return true;
+                }
+
+                if (distFromFiltered < _config.JitterDeadbandMeters && accuracyMeters > 5f)
+                {
+                    _lastAcceptedTime = nowSeconds;
+                    if (hasFiniteAcc)
+                        _lastAcceptedAccuracy = accuracyMeters;
+                    _rejectedCount = 0;
+                    return true;
+                }
+
+                double reacquireAcc = hasFiniteAcc
+                    ? Math.Max(accuracyMeters, 1.0)
+                    : Math.Max(_config.ReferenceAccuracyMeters, 1.0);
+                double reacquireBlend = Math.Min(1.0, Math.Max(0.0, _config.ReferenceAccuracyMeters / reacquireAcc)) * _config.MaxBlend;
+                _filteredX += (mercatorX - _filteredX) * reacquireBlend;
+                _filteredY += (mercatorY - _filteredY) * reacquireBlend;
+                AcceptSample(mercatorX, mercatorY, accuracyMeters, nowSeconds);
                 return true;
             }
 
@@ -318,13 +511,13 @@ namespace BabinikuGPS.Core
             if (!tooFast && groundDistance < _config.JitterDeadbandMeters && accuracyMeters > 5f)
             {
                 _lastAcceptedTime = nowSeconds;
-                if (accuracyMeters > 0f && !float.IsNaN(accuracyMeters))
+                if (hasFiniteAcc)
                     _lastAcceptedAccuracy = accuracyMeters;
                 _rejectedCount = 0;
                 return true;
             }
 
-            double effectiveAccuracy = !float.IsNaN(accuracyMeters) && accuracyMeters > 0f
+            double effectiveAccuracy = hasFiniteAcc
                 ? Math.Max(accuracyMeters, 1.0)
                 : Math.Max(_config.ReferenceAccuracyMeters, 1.0);
 

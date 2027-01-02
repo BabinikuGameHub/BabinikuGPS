@@ -1,6 +1,7 @@
 using System;
 using BabinikuGPS.Core;
 using Mapbox.Examples;
+using Mapbox.Unity.Location;
 using Mapbox.Utils;
 using TMPro;
 using UnityEngine;
@@ -55,6 +56,7 @@ public class MapHudController : MonoBehaviour
     private bool _pulseResolveButton;
     private readonly GpsBannerState _gpsBannerState = new GpsBannerState();
     private GpsBannerStatus _lastGpsBannerStatus = GpsBannerStatus.Hidden;
+    private string _lastGpsBannerText;
     private double _gpsMonitorStartTime = -1.0;
     private double _lastGpsEvalTime = -1.0;
     private float _nextGpsPollTime;
@@ -673,11 +675,59 @@ public class MapHudController : MonoBehaviour
         _lastGpsEvalTime = now;
 
         PlayerLocationFollower follower = PlayerLocationFollower.Instance;
+        ILocationProvider provider = LocationProviderFactory.Instance != null
+            ? LocationProviderFactory.Instance.DefaultLocationProvider
+            : null;
+        DeviceLocationProviderAndroidNative nativeProvider = provider as DeviceLocationProviderAndroidNative;
+
         bool hasAnyFix = follower != null && follower.HasFix;
         double fixAgeSeconds = follower == null ? 0.0 : follower.LastFixAgeSeconds;
         float accuracyMeters = follower == null ? 0f : follower.LastFixAccuracyMeters;
         bool locationEnabled = HasLocationAccess(
             Application.isEditor, Input.location.isEnabledByUser, HasRuntimeLocationPermission());
+
+        if (nativeProvider != null)
+        {
+            LocationPrecisionMode mode = nativeProvider.ReadLivePermissions().Mode;
+            if (mode == LocationPrecisionMode.Denied)
+            {
+                locationEnabled = false;
+            }
+            else if (mode == LocationPrecisionMode.Approximate)
+            {
+                bool usableCoarse = nativeProvider.IsUsableCoarseAtNow();
+                string approxText = usableCoarse
+                    ? Mapbox.Examples.MapPOIManager.ApproximateInUseMessage
+                    : Mapbox.Examples.MapPOIManager.ApproximateWaitingMessage;
+                GpsBannerStatus approxStatus = GpsBannerStatus.SearchingForSignal;
+                if (!force && approxStatus == _lastGpsBannerStatus && approxText == _lastGpsBannerText)
+                    return;
+
+                _lastGpsBannerStatus = approxStatus;
+                _lastGpsBannerText = approxText;
+                _gpsBannerGo.SetActive(true);
+                _gpsBannerText.text = approxText;
+                return;
+            }
+            else
+            {
+                locationEnabled = nativeProvider.CurrentLocation.IsLocationServiceEnabled
+                    || (nativeProvider.WaitReason != NativeLocationWaitReason.PermissionDenied
+                        && nativeProvider.WaitReason != NativeLocationWaitReason.ServiceOff);
+
+                bool isPinReady = nativeProvider.IsPinQualifiedAtNow()
+                    && follower != null
+                    && follower.IsPinReadyFor(
+                        nativeProvider.CurrentBindingEpochNanos,
+                        nativeProvider.CurrentLocation.AndroidFixElapsedRealtimeNanos);
+                if (!isPinReady)
+                {
+                    hasAnyFix = false;
+                    fixAgeSeconds = double.PositiveInfinity;
+                    accuracyMeters = 0f;
+                }
+            }
+        }
 
         GpsBannerStatus status = _gpsBannerState.Evaluate(
             locationEnabled,
@@ -688,19 +738,22 @@ public class MapHudController : MonoBehaviour
             dt,
             GpsBannerConfig.Default);
 
-        if (!force && status == _lastGpsBannerStatus)
+        string nextText = status == GpsBannerStatus.PermissionOrServiceDisabled
+            ? "위치 서비스/권한이 꺼져 있습니다 (기기 설정에서 위치 허용 필요)"
+            : "GPS 위치 신호를 찾는 중... (실외에서 더 정확해집니다)";
+
+        if (!force && status == _lastGpsBannerStatus && nextText == _lastGpsBannerText)
             return;
 
         _lastGpsBannerStatus = status;
+        _lastGpsBannerText = nextText;
 
         bool showBanner = status != GpsBannerStatus.Hidden;
         _gpsBannerGo.SetActive(showBanner);
         if (!showBanner)
             return;
 
-        _gpsBannerText.text = status == GpsBannerStatus.PermissionOrServiceDisabled
-            ? "위치 서비스/권한이 꺼져 있습니다 (기기 설정에서 위치 허용 필요)"
-            : "GPS 위치 신호를 찾는 중... (실외에서 더 정확해집니다)";
+        _gpsBannerText.text = nextText;
     }
 
     // isEnabledByUser is only the OS location switch; a denied app permission leaves it true.

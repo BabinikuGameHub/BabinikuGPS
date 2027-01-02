@@ -43,9 +43,9 @@ namespace BabinikuGPS.Tests.EditMode
 
         // ---- F-01 ----------------------------------------------------------------------------------------------
 
-        [TestCase(false, 37.5665, 126.9780)]
-        [TestCase(true, 0.0, 0.0)]
-        public void F01_CreatePinWithoutValidFix_ShowsGpsToastAndPlacesNothing(bool serviceEnabled, double lat, double lon)
+        [TestCase(false, 37.5665, 126.9780, GpsMessage)]
+        [TestCase(true, 0.0, 0.0, "현재 위치를 확인하는 중입니다. 잠시 후 다시 시도해 주세요.")]
+        public void F01_CreatePinWithoutValidFix_ShowsGpsToastAndPlacesNothing(bool serviceEnabled, double lat, double lon, string expectedMessage)
         {
             GameObject panel = SetUpPopupGameManager();
             SetUpLocationProvider(serviceEnabled, lat, lon);
@@ -58,20 +58,65 @@ namespace BabinikuGPS.Tests.EditMode
             Call(poi, "CreatePOI", new object[] { null });
 
             Assert.AreEqual(1, panel.transform.childCount, "GPS toast expected");
-            Assert.AreEqual(GpsMessage, panel.transform.GetChild(0).GetComponentInChildren<TextMeshProUGUI>().text);
+            Assert.AreEqual(expectedMessage, panel.transform.GetChild(0).GetComponentInChildren<TextMeshProUGUI>().text);
             Assert.AreEqual(0, locations.Count);
         }
 
         [Test]
         public void F01_PinLocationGate_AcceptsAValidEnabledFix()
         {
-            SetUpLocationProvider(true, 37.5665, 126.9780);
+            Component provider = Add("Mapbox.Unity.Location.DeviceLocationProvider");
+            Type factoryType = SquadHarness.RuntimeType("Mapbox.Unity.Location.LocationProviderFactory");
+            Component factory = New("M12.LegacyFactory").AddComponent(factoryType);
+            SetStatic(factoryType, "_instance", factory);
+            _restore.Add(() => SetStatic(factoryType, "_instance", null));
+            Set(factory, "_defaultLocationProvider", provider);
+            object loc = Get(provider, "_currentLocation");
+            Set(loc, "IsLocationServiceEnabled", true);
+            Set(loc, "LatitudeLongitude", Activator.CreateInstance(Field(loc, "LatitudeLongitude").FieldType, 37.5665, 126.9780));
+            Set(provider, "_currentLocation", loc);
+
             Type type = SquadHarness.RuntimeType("Mapbox.Examples.MapPOIManager");
-            MethodInfo gate = type.GetMethod("TryGetPinLocation", Any);
+            MethodInfo gate = type.GetMethod("TryGetPinLocation", Any, null, new[] { Field(loc, "LatitudeLongitude").FieldType.MakeByRefType() }, null);
             Assert.IsNotNull(gate, "MapPOIManager.TryGetPinLocation");
             object[] args = { null };
             Assert.IsTrue((bool)gate.Invoke(null, args));
             Assert.AreEqual(37.5665, (double)args[0].GetType().GetField("x").GetValue(args[0]), 1e-9);
+        }
+
+        [Test]
+        public void F01_NativePinGate_RefusesEpochZeroDisplayOnlyAndUnacceptedFollower()
+        {
+            Component provider = SetUpLocationProvider(true, 37.5665, 126.9780);
+            Type poiType = SquadHarness.RuntimeType("Mapbox.Examples.MapPOIManager");
+            object latLon = Get(Get(provider, "_currentLocation"), "LatitudeLongitude");
+            MethodInfo gate = poiType.GetMethod("TryGetPinLocation", Any, null, new[] { latLon.GetType().MakeByRefType(), typeof(string).MakeByRefType() }, null);
+            Assert.IsNotNull(gate);
+
+            // 1. Native epoch 0
+            object[] args1 = { null, null };
+            Assert.IsFalse((bool)gate.Invoke(null, args1));
+            Assert.AreEqual("현재 위치를 확인하는 중입니다. 잠시 후 다시 시도해 주세요.", args1[1]);
+
+            // 2. Positive epoch with display-only fix (IsPinQualified = false)
+            long nowNanos = (long)Call(provider, "GetElapsedRealtimeNanos");
+            object loc = Get(provider, "_currentLocation");
+            Set(loc, "AndroidTrackingEpochNanos", nowNanos - 5_000_000_000L);
+            Set(loc, "AndroidFixElapsedRealtimeNanos", nowNanos - 1_000_000_000L);
+            Set(loc, "Accuracy", 45f);
+            Set(loc, "IsPinQualified", false);
+            Set(provider, "_currentLocation", loc);
+            object[] args2 = { null, null };
+            Assert.IsFalse((bool)gate.Invoke(null, args2));
+            Assert.AreEqual("현재 위치를 확인하는 중입니다. 잠시 후 다시 시도해 주세요.", args2[1]);
+
+            // 3. Qualified native snapshot without follower that accepted its epoch
+            Set(loc, "Accuracy", 10f);
+            Set(loc, "IsPinQualified", true);
+            Set(provider, "_currentLocation", loc);
+            object[] args3 = { null, null };
+            Assert.IsFalse((bool)gate.Invoke(null, args3));
+            Assert.AreEqual("현재 위치를 확인하는 중입니다. 잠시 후 다시 시도해 주세요.", args3[1]);
         }
 
         // ---- F-02 ----------------------------------------------------------------------------------------------
@@ -226,6 +271,140 @@ namespace BabinikuGPS.Tests.EditMode
             Call(provider, "OnApplicationPause", false);
             Assert.AreEqual(LocationPermissionStep.WaitForResponse, ((LocationPermissionFlow)flow).Evaluate(false, false),
                 "resume must not re-prompt");
+        }
+
+        [Test]
+        public void F04_NativeWatchdogRecoversFromQuickSettingsOffToOn()
+        {
+            Component provider = Add("Mapbox.Unity.Location.DeviceLocationProviderAndroidNative");
+            long nowNanos = 100L * NativeLocationConstants.NanosPerSecond;
+            var fake = new FakeNativeAdapter
+            {
+                Permissions = new NativeLocationPermissionSnapshot(true, true),
+                ServiceAvailable = false,
+                NowNanos = () => nowNanos,
+            };
+
+            Set(provider, "_adapter", fake);
+            Set(provider, "_elapsedNanosProvider", (ElapsedRealtimeNanosProvider)(() => nowNanos));
+
+            // t = 0: Location Off -> zero registrations, watchdog waits 1 s
+            float wait0 = (float)Call(provider, "TickOnce");
+            Assert.AreEqual(1f, wait0, 1e-4f);
+            Assert.AreEqual(0, fake.RegisteredMask);
+
+            // t = 5.0: still Off
+            nowNanos += 5L * NativeLocationConstants.NanosPerSecond;
+            Assert.AreEqual(1f, (float)Call(provider, "TickOnce"), 1e-4f);
+            Assert.AreEqual(0, fake.RegisteredMask);
+
+            // t = 5.5: user switches Location On
+            nowNanos += 500_000_000L;
+            fake.ServiceAvailable = true;
+            fake.NetworkFix = new NativeFixSample(true, 37.5, 127.0, 45f, 1_700_000_000_000L, nowNanos - 5_000_000_000L, "network");
+
+            // t = 6.0: watchdog binds on this tick with no tab change!
+            nowNanos += 500_000_000L;
+            float waitAfterOn = (float)Call(provider, "TickOnce");
+            Assert.Less(waitAfterOn, 1.001f);
+            Assert.AreEqual(NativeLocationConstants.ProviderBitNetwork | NativeLocationConstants.ProviderBitGps, fake.RegisteredMask);
+            Assert.AreEqual(0f, fake.LastMinDistance, 1e-6f, "must always request minDistance = 0");
+
+            // Stale pre-epoch cached sample is display-only
+            object loc1 = Get(provider, "_currentLocation");
+            Assert.IsFalse((bool)Get(loc1, "IsPinQualified"));
+
+            // New qualifying capture arrives
+            nowNanos += NativeLocationConstants.NanosPerSecond;
+            fake.GpsFix = new NativeFixSample(true, 37.5001, 127.0001, 10f, 1_700_000_006_000L, nowNanos, "gps");
+            Call(provider, "TickOnce");
+            object loc2 = Get(provider, "_currentLocation");
+            Assert.IsTrue((bool)Get(loc2, "IsPinQualified"));
+
+            // Transient activity/instance failure recovers on the next 1 s watchdog tick
+            fake.HasActivity = false;
+            Assert.AreEqual(1f, (float)Call(provider, "TickOnce"), 1e-4f);
+            fake.HasActivity = true;
+            fake.HasInstances = false;
+            Assert.AreEqual(1f, (float)Call(provider, "TickOnce"), 1e-4f);
+            fake.HasInstances = true;
+            int prevReconciles = fake.ReconcileCalls;
+            Call(provider, "TickOnce");
+            Assert.AreEqual(prevReconciles + 1, fake.ReconcileCalls);
+        }
+
+        private sealed class FakeNativeAdapter : INativeLocationAdapter
+        {
+            public bool HasActivity = true;
+            public bool HasInstances = true;
+            public NativeLocationPermissionSnapshot Permissions = new NativeLocationPermissionSnapshot(true, true);
+            public bool ServiceAvailable;
+            public int RegisteredMask;
+            public long BindingEpochNanos;
+            public int BoundPrecisionMode;
+            public bool IsGnssStatusRegistered;
+            public float LastMinDistance = -1f;
+            public int ReconcileCalls;
+            public Func<long> NowNanos = () => 100L * NativeLocationConstants.NanosPerSecond;
+            public NativeFixSample NetworkFix;
+            public NativeFixSample GpsFix;
+
+            public bool EnsureActivity() => HasActivity;
+            public bool EnsureInstances() => HasInstances;
+            public NativeLocationPermissionSnapshot ReadPermissions() => Permissions;
+            public void RequestPermissions(string[] permissions, Action onComplete) => onComplete?.Invoke();
+
+            public int ReconcileListeners(float minDistanceMeters, long minTimeMs)
+            {
+                ReconcileCalls++;
+                LastMinDistance = minDistanceMeters;
+                if (!ServiceAvailable || !Permissions.HasAnyPermission)
+                {
+                    RegisteredMask = 0;
+                    BindingEpochNanos = 0L;
+                    BoundPrecisionMode = 0;
+                    IsGnssStatusRegistered = false;
+                    return 0;
+                }
+
+                int mode = (int)Permissions.Mode;
+                int eligible = Permissions.Mode == LocationPrecisionMode.Approximate
+                    ? NativeLocationConstants.ProviderBitNetwork
+                    : NativeLocationConstants.ProviderBitNetwork | NativeLocationConstants.ProviderBitGps;
+
+                if (RegisteredMask == 0 || BoundPrecisionMode != mode)
+                    BindingEpochNanos = NowNanos();
+
+                RegisteredMask = eligible;
+                BoundPrecisionMode = mode;
+                IsGnssStatusRegistered = Permissions.Mode == LocationPrecisionMode.Precise;
+                return RegisteredMask;
+            }
+
+            public NativeBindingSnapshot ReadSnapshot() => new NativeBindingSnapshot(
+                ServiceAvailable,
+                RegisteredMask,
+                BindingEpochNanos,
+                BoundPrecisionMode,
+                IsGnssStatusRegistered,
+                Permissions.Mode == LocationPrecisionMode.Precise && ServiceAvailable,
+                IsGnssStatusRegistered,
+                IsGnssStatusRegistered ? 8 : 0,
+                IsGnssStatusRegistered ? 5 : 0,
+                0f,
+                NetworkFix,
+                GpsFix);
+
+            public void StopLocationListeners()
+            {
+                RegisteredMask = 0;
+                BindingEpochNanos = 0L;
+                BoundPrecisionMode = 0;
+                IsGnssStatusRegistered = false;
+            }
+
+            public void StopSensorListeners() { }
+            public void Dispose() { }
         }
 
         // ---- F-05 ----------------------------------------------------------------------------------------------

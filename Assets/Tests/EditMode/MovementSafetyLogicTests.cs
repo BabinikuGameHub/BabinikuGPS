@@ -143,6 +143,27 @@ namespace BabinikuGPS.Tests.EditMode
             AssertMessageMatchesAccess(result);
         }
 
+        [Test]
+        public void ComputeFilteredSpeedKmh_SkipsCrossEpoch300mPair()
+        {
+            var prev = new GpsMovementSample(BaseLat, BaseLon, 1.0, double.NaN, 10.0, trackingEpochNanos: 100L);
+            var next = new GpsMovementSample(BaseLat + DegLatPerMeter * 300.0, BaseLon, 2.0, double.NaN, 10.0, trackingEpochNanos: 200L);
+
+            Assert.AreEqual(0.0, MovementSafetyLogic.ComputeFilteredSpeedKmh(new[] { prev, next }, 2.0));
+            Assert.IsTrue(MovementSafetyLogic.Evaluate(new[] { prev, next }, 2.0).CanPlacePin);
+
+            // Disallowed mock sample still blocks even across epochs.
+            MovementSafetyResult mockBlocked = MovementSafetyLogic.Evaluate(new[] { prev, next }, 2.0, isMockLocation: true);
+            Assert.IsFalse(mockBlocked.CanPlacePin);
+            Assert.AreEqual(MovementBlockReason.MockLocationDetected, mockBlocked.Reason);
+
+            // Same-epoch fast pair still blocks.
+            var sameEpochNext = new GpsMovementSample(BaseLat + DegLatPerMeter * 300.0, BaseLon, 2.0, double.NaN, 10.0, trackingEpochNanos: 100L);
+            MovementSafetyResult fastBlocked = MovementSafetyLogic.Evaluate(new[] { prev, sameEpochNext }, 2.0);
+            Assert.IsFalse(fastBlocked.CanPlacePin);
+            Assert.AreEqual(MovementBlockReason.SpeedTooHigh, fastBlocked.Reason);
+        }
+
         private static List<GpsMovementSample> MovingSamples(double speedKmh, int sampleCount)
         {
             double metersPerSecond = speedKmh / 3.6;

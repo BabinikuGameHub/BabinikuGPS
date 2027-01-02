@@ -27,6 +27,8 @@ public class MovementSafetyTracker : MonoBehaviour
     private int _count;
 
     private ILocationProvider _locationProvider;
+    private long _lastSampleEpochNanos;
+    private long _lastSampleCaptureNanos;
 
     public bool AllowMockLocationForDev
     {
@@ -120,6 +122,26 @@ public class MovementSafetyTracker : MonoBehaviour
         if (!location.IsLocationUpdated)
             return;
 
+        double sampleTimeSeconds = Time.realtimeSinceStartupAsDouble;
+        long trackingEpochNanos = 0L;
+
+        if (_locationProvider is DeviceLocationProviderAndroidNative nativeProvider)
+        {
+            if (nativeProvider.ReadLivePermissions().Mode != LocationPrecisionMode.Precise)
+                return;
+            if (location.AndroidTrackingEpochNanos <= 0L
+                || location.AndroidFixElapsedRealtimeNanos < location.AndroidTrackingEpochNanos)
+                return;
+            if (location.AndroidTrackingEpochNanos == _lastSampleEpochNanos
+                && location.AndroidFixElapsedRealtimeNanos == _lastSampleCaptureNanos)
+                return;
+
+            _lastSampleEpochNanos = location.AndroidTrackingEpochNanos;
+            _lastSampleCaptureNanos = location.AndroidFixElapsedRealtimeNanos;
+            trackingEpochNanos = location.AndroidTrackingEpochNanos;
+            sampleTimeSeconds = location.AndroidFixElapsedRealtimeNanos / (double)NativeLocationConstants.NanosPerSecond;
+        }
+
         double speedMps = location.SpeedMetersPerSecond.HasValue
             ? location.SpeedMetersPerSecond.Value
             : double.NaN;
@@ -130,9 +152,10 @@ public class MovementSafetyTracker : MonoBehaviour
         RecordSample(new GpsMovementSample(
             location.LatitudeLongitude.x,
             location.LatitudeLongitude.y,
-            Time.realtimeSinceStartupAsDouble,
+            sampleTimeSeconds,
             speedMps,
-            accuracyMeters));
+            accuracyMeters,
+            trackingEpochNanos));
     }
 
     public void RecordSample(GpsMovementSample sample)
@@ -155,9 +178,13 @@ public class MovementSafetyTracker : MonoBehaviour
             _orderedScratch.Add(_ringBuffer[idx]);
         }
 
+        double nowSeconds = _locationProvider is DeviceLocationProviderAndroidNative nativeProvider
+            ? nativeProvider.GetElapsedRealtimeNanos() / (double)NativeLocationConstants.NanosPerSecond
+            : Time.realtimeSinceStartupAsDouble;
+
         return MovementSafetyLogic.Evaluate(
             _orderedScratch,
-            Time.realtimeSinceStartupAsDouble,
+            nowSeconds,
             isMockLocation: IsMockLocationDetected(),
             allowMockLocationForDev: _allowMockLocationForDev);
     }

@@ -17,19 +17,22 @@ namespace BabinikuGPS.Core
         public readonly double TimestampSeconds;
         public readonly double ReportedSpeedMetersPerSecond;
         public readonly double HorizontalAccuracyMeters;
+        public readonly long TrackingEpochNanos;
 
         public GpsMovementSample(
             double latitude,
             double longitude,
             double timestampSeconds,
             double reportedSpeedMetersPerSecond = double.NaN,
-            double horizontalAccuracyMeters = double.NaN)
+            double horizontalAccuracyMeters = double.NaN,
+            long trackingEpochNanos = 0L)
         {
             Latitude = latitude;
             Longitude = longitude;
             TimestampSeconds = timestampSeconds;
             ReportedSpeedMetersPerSecond = reportedSpeedMetersPerSecond;
             HorizontalAccuracyMeters = horizontalAccuracyMeters;
+            TrackingEpochNanos = trackingEpochNanos;
         }
     }
 
@@ -78,6 +81,8 @@ namespace BabinikuGPS.Core
             {
                 GpsMovementSample previous = samples[i - 1];
                 GpsMovementSample current = samples[i];
+                if (previous.TrackingEpochNanos != current.TrackingEpochNanos)
+                    continue;
                 if (!IsValidCoordinate(previous) || !IsValidCoordinate(current))
                     continue;
                 if (!IsUsableAccuracy(previous.HorizontalAccuracyMeters, maxAccuracyMeters) ||

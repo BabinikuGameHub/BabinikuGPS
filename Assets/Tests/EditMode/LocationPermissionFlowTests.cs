@@ -112,5 +112,121 @@ namespace BabinikuGPS.Tests.EditMode
                 UnityEngine.Object.DestroyImmediate(go);
             }
         }
+
+        [Test]
+        public void NativeProvider_ApproximateUsesNetworkOnlyAnd15MinuteWindow()
+        {
+            GameObject go = new GameObject("ApproxNativeTest");
+            try
+            {
+                Type providerType = SquadHarness.RuntimeType("Mapbox.Unity.Location.DeviceLocationProviderAndroidNative");
+                Component provider = go.AddComponent(providerType);
+                long nowNanos = 1_000L * NativeLocationConstants.NanosPerSecond;
+                var fake = new CoarseFakeAdapter
+                {
+                    Permissions = new NativeLocationPermissionSnapshot(false, true),
+                    NowNanos = () => nowNanos,
+                    NetworkFix = new NativeFixSample(true, 37.55, 126.98, 1500f, 1_700_000_000_000L, nowNanos - 480L * NativeLocationConstants.NanosPerSecond, "network"),
+                    GpsFix = new NativeFixSample(true, 37.56, 126.99, 8f, 1_700_000_479_000L, nowNanos - NativeLocationConstants.NanosPerSecond, "gps"),
+                };
+                providerType.GetField("_adapter", AnyInstance).SetValue(provider, fake);
+                providerType.GetField("_elapsedNanosProvider", AnyInstance).SetValue(provider, (ElapsedRealtimeNanosProvider)(() => nowNanos));
+
+                MethodInfo tick = providerType.GetMethod("TickOnce", AnyInstance);
+                tick.Invoke(provider, null);
+
+                Assert.AreEqual(NativeLocationConstants.ProviderBitNetwork, fake.RegisteredMask, "coarse must bind network only");
+                Assert.IsFalse(fake.GnssRegistered, "coarse must never register GNSS");
+                object loc = providerType.GetField("_currentLocation", AnyInstance).GetValue(provider);
+                Assert.IsFalse((bool)loc.GetType().GetField("IsPinQualified").GetValue(loc));
+                Assert.IsNull(loc.GetType().GetField("HasGpsFix").GetValue(loc));
+                Assert.IsNull(loc.GetType().GetField("SatellitesInView").GetValue(loc));
+                Assert.IsNull(loc.GetType().GetField("SatellitesUsed").GetValue(loc));
+                Assert.AreEqual("network", loc.GetType().GetField("Provider").GetValue(loc));
+                Assert.IsTrue((bool)providerType.GetMethod("IsUsableCoarseAtNow", AnyInstance).Invoke(provider, null));
+
+                // Advance past the 15-minute coarse boundary without a new callback -> no longer usable!
+                nowNanos += 421L * NativeLocationConstants.NanosPerSecond;
+                Assert.IsFalse((bool)providerType.GetMethod("IsUsableCoarseAtNow", AnyInstance).Invoke(provider, null));
+
+                // Upgrade to Precise -> new epoch opened, GNSS registered, old coarse fix cannot qualify pins.
+                fake.Permissions = new NativeLocationPermissionSnapshot(true, true);
+                tick.Invoke(provider, null);
+                Assert.AreEqual(NativeLocationConstants.ProviderBitNetwork | NativeLocationConstants.ProviderBitGps, fake.RegisteredMask);
+                Assert.IsTrue(fake.GnssRegistered);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
+
+        [Test]
+        public void PermissionFlow_PrecisionModeDerivation()
+        {
+            Assert.AreEqual(LocationPrecisionMode.Denied, LocationPermissionFlow.GetPrecisionMode(false, false));
+            Assert.AreEqual(LocationPrecisionMode.Approximate, LocationPermissionFlow.GetPrecisionMode(false, true));
+            Assert.AreEqual(LocationPrecisionMode.Precise, LocationPermissionFlow.GetPrecisionMode(true, false));
+            Assert.AreEqual(LocationPrecisionMode.Precise, LocationPermissionFlow.GetPrecisionMode(true, true));
+        }
+
+        private sealed class CoarseFakeAdapter : INativeLocationAdapter
+        {
+            public NativeLocationPermissionSnapshot Permissions;
+            public int RegisteredMask;
+            public long EpochNanos;
+            public bool GnssRegistered;
+            public Func<long> NowNanos = () => 1_000L * NativeLocationConstants.NanosPerSecond;
+            public NativeFixSample NetworkFix;
+            public NativeFixSample GpsFix;
+
+            public bool EnsureActivity() => true;
+            public bool EnsureInstances() => true;
+            public NativeLocationPermissionSnapshot ReadPermissions() => Permissions;
+            public void RequestPermissions(string[] permissions, Action onComplete) => onComplete?.Invoke();
+
+            public int ReconcileListeners(float minDistanceMeters, long minTimeMs)
+            {
+                if (!Permissions.HasAnyPermission)
+                {
+                    RegisteredMask = 0;
+                    EpochNanos = 0L;
+                    GnssRegistered = false;
+                    return 0;
+                }
+                int newMask = Permissions.Mode == LocationPrecisionMode.Approximate
+                    ? NativeLocationConstants.ProviderBitNetwork
+                    : NativeLocationConstants.ProviderBitNetwork | NativeLocationConstants.ProviderBitGps;
+                if (newMask != RegisteredMask)
+                    EpochNanos = NowNanos();
+                RegisteredMask = newMask;
+                GnssRegistered = Permissions.Mode == LocationPrecisionMode.Precise;
+                return RegisteredMask;
+            }
+
+            public NativeBindingSnapshot ReadSnapshot() => new NativeBindingSnapshot(
+                true,
+                RegisteredMask,
+                EpochNanos,
+                (int)Permissions.Mode,
+                GnssRegistered,
+                Permissions.Mode == LocationPrecisionMode.Precise,
+                false,
+                0,
+                0,
+                0f,
+                NetworkFix,
+                GpsFix);
+
+            public void StopLocationListeners()
+            {
+                RegisteredMask = 0;
+                EpochNanos = 0L;
+                GnssRegistered = false;
+            }
+
+            public void StopSensorListeners() { }
+            public void Dispose() { }
+        }
     }
 }

@@ -29,6 +29,15 @@ namespace BabinikuGPS.Core
         public bool HasRequested => _requested;
         public bool HasResponse => _responseReceived;
 
+        public static LocationPrecisionMode GetPrecisionMode(bool hasFinePermission, bool hasCoarsePermission)
+        {
+            if (hasFinePermission)
+                return LocationPrecisionMode.Precise;
+            if (hasCoarsePermission)
+                return LocationPrecisionMode.Approximate;
+            return LocationPrecisionMode.Denied;
+        }
+
         public void Reset()
         {
             _requested = false;
